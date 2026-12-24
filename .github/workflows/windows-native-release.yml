@@ -1,0 +1,137 @@
+name: Build Stadia X Windows Native
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional unified Windows package version"
+        required: false
+        type: string
+  push:
+    branches:
+      - windows-native
+      - windows-native-experiment
+    tags:
+      - "windows-native-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  package-windows-native:
+    name: Package unified Windows ZIP and installer
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build C# control center
+        shell: pwsh
+        run: ./build/Build-CSharpControlCenter.ps1 -CopyToRoot -IncludeSdlReference
+
+      - name: Test UI layouts
+        shell: pwsh
+        run: ./build/Test-UiLayouts.ps1
+
+      - name: Download and verify Windows Native dependencies
+        shell: pwsh
+        run: ./build/Download-WindowsNativeDependencies.ps1
+
+      - name: Resolve package version
+        id: package_version
+        shell: pwsh
+        run: |
+          $version = "${{ github.event.inputs.version }}"
+          $releaseTag = ""
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            $refName = "${{ github.ref_name }}"
+            if ($refName -like "windows-native-v*") {
+              $version = $refName -replace '^windows-native-', ''
+              $releaseTag = $refName
+            }
+          }
+          if ([string]::IsNullOrWhiteSpace($version) -and (Test-Path VERSION.txt)) {
+            $baseVersion = (Get-Content VERSION.txt -Raw).Trim()
+            if (-not [string]::IsNullOrWhiteSpace($baseVersion)) {
+              $version = "$baseVersion-windows-native.${{ github.run_number }}"
+            }
+          }
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            $version = "windows-native-${{ github.run_number }}"
+          }
+          if ([string]::IsNullOrWhiteSpace($releaseTag)) {
+            $releaseTag = "windows-native-$version"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "release_tag=$releaseTag" >> $env:GITHUB_OUTPUT
+
+      - name: Package Windows Native
+        shell: pwsh
+        run: ./build/Package-WindowsNative.ps1 -Version "${{ steps.package_version.outputs.version }}"
+
+      - name: Test packaged Windows Native runtime
+        shell: pwsh
+        run: |
+          $package = Get-ChildItem -Path dist -Directory -Filter "Stadia-X-Windows-Native-*" |
+            Sort-Object LastWriteTimeUtc -Descending |
+            Select-Object -First 1
+          if (-not $package) {
+            throw "Windows Native package directory was not created."
+          }
+          & (Join-Path $package.FullName "Test-StadiaX.ps1")
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: Build Windows Native installer
+        shell: pwsh
+        run: ./build/Build-WindowsNativeInstaller.ps1 -Version "${{ steps.package_version.outputs.version }}"
+
+      - name: Upload Windows Native package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Stadia-X-Windows-Native-package
+          path: |
+            dist/Stadia-X-Windows-Native-*.zip
+            dist/Stadia-X-Windows-Native-*.zip.sha256
+            dist/Stadia-X-Windows-Native-*.exe
+            dist/Stadia-X-Windows-Native-*.exe.sha256
+          if-no-files-found: error
+
+      - name: Publish Windows Native GitHub release
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ steps.package_version.outputs.release_tag }}"
+          $title = "Stadia X Windows Native ${{ steps.package_version.outputs.version }}"
+          $assets = @(
+            Get-ChildItem -Path dist -Filter "Stadia-X-Windows-Native-*.zip"
+            Get-ChildItem -Path dist -Filter "Stadia-X-Windows-Native-*.sha256"
+            Get-ChildItem -Path dist -Filter "Stadia-X-Windows-Native-*.exe"
+          ) | Where-Object { $_ -and $_.PSIsContainer -eq $false } | Select-Object -ExpandProperty FullName -Unique
+          if ($assets.Count -eq 0) {
+            throw "No Windows Native release assets found under dist/."
+          }
+
+          gh release view $tag --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            $ghArgs = @("release", "upload", $tag) + $assets + @("--repo", "${{ github.repository }}", "--clobber")
+            & gh @ghArgs
+          } else {
+            $ghArgs = @("release", "create", $tag) + $assets + @("--repo", "${{ github.repository }}", "--target", "${{ github.sha }}", "--title", $title, "--generate-notes")
+            if ("${{ steps.package_version.outputs.version }}" -match "-") {
+              $ghArgs += "--prerelease"
+            } else {
+              $ghArgs += "--latest"
+            }
+            & gh @ghArgs
+          }

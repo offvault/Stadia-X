@@ -1,86 +1,132 @@
-# 🎮 Stadia X - Native Bridge
+# Stadia X Windows
 
-Stadia X is a low-latency, native bridge that allows you to use your Google Stadia controller via Bluetooth on Windows, complete with **Rumble Support** and a massive **36-key Macro Shortcut System**.
+<p align="center">
+  <img src="assets/StadiaX-WindowsNative-icon.png" width="96" alt="Stadia X Windows icon">
+</p>
 
-Because Windows natively struggles with the Stadia controller's Bluetooth implementation, this tool seamlessly passes your Bluetooth adapter into a lightweight, custom-built Linux subsystem (WSL2), connects to the controller instantly, and bridges the inputs back to Windows as a flawless Xbox 360 controller.
+<p align="center"><strong>Use Bluetooth Stadia controllers as Xbox 360 gamepads on Windows, without WSL or manual configuration.</strong></p>
 
-## ✨ Features
-* **Automated Setup:** The script installs everything it needs on first run.
-* **Full Rumble Support:** Force feedback works flawlessly.
-* **Universal Game Compatibility:** Emulates a standard Xbox 360 controller via ViGEmBus.
-* **Ultimate Macro Pad:** Hold the Assistant or Capture buttons to turn the rest of your controller into a media remote or keyboard shortcut machine!
-* **Alternate Layouts:** Three ready-made shortcut profiles included — PC, Gaming, and Utils. Just swap the `.ini` file to change your whole layout instantly.
-* **Battery Check:** Run `Check-Battery.bat` at any time to see your controller's current battery level.
-* **Auto-Restore:** Automatically returns your Bluetooth adapter to Windows when you close the app.
+> [!IMPORTANT]
+> This is the only active Stadia X development line. Linux/WSL and the previous Windows generation are frozen as historical releases; HID experiments now ship inside this same Windows application.
 
----
+![Stadia X Windows Native dashboard](docs/screenshots/home.png)
 
-## 🛠️ Requirements
-1. **Windows 10 or Windows 11**
-2. **Hardware Virtualization Enabled:** Ensure VT-x (Intel) or SVM (AMD) is enabled in your motherboard's BIOS (required for WSL2).
-3. **Bluetooth Adapter:** Either a built-in motherboard Wi-Fi/BT card or a USB Bluetooth dongle.
+Stadia X Windows Native reads the physical Stadia controller directly, maps its input, and creates a standard virtual Xbox 360 controller through VIIPER and usbip-win2. HidHide isolates the original device so games receive one input stream instead of duplicated button presses.
 
----
+The current development line continues the consolidated native backend. Windows HID discovery, automatic Stadia Bluetooth pairing, controller state, mapping, physical-device isolation, per-pad vibration, macros, and virtual-controller output have separate ownership boundaries. The virtual output backend uses VIIPER 0.10.1 with usbip-win2 0.9.8.0.
 
-## 🚀 Installation & First Run
+## What It Does
 
-1. Extract the `Stadia X` folder to a permanent location (e.g., your Desktop or `C:\Program Files\Stadia X`). **Do not run it from inside the ZIP file.**
-2. Double-click `Start-Stadia.bat`.
-3. **The Setup Phase:**
-   * The script will automatically install `usbipd` and `Ubuntu` for WSL.
-   * **Note:** You will likely be prompted to **Restart your PC** during the first run. Please restart, and then run `Start-Stadia.bat` again.
-4. **First Pairing:**
-   * Once the script boots Linux, it will look for your controller.
-   * Turn on your Stadia Controller, then hold **Stadia + Y** until the light flashes orange to enter pairing mode.
-   * It will connect automatically. Next time you play, you just need to turn the controller on!
-5. **Game On!** Leave the black console window open while you play. When you are done, simply close the window and `Stop-Stadia` will automatically run to give your Bluetooth back to Windows.
+- Starts the complete controller route with one **Start** button.
+- Includes pinned HidHide, VIIPER and usbip-win2 components, verifies their SHA-256 hashes and expected signatures, and installs them automatically when needed.
+- Hides physical Stadia input from games while the virtual controller is active.
+- Restores physical input when **Stop and restore** is pressed or startup fails.
+- Supports up to four controllers with separate P1-P4 virtual slots.
+- Shows live connection phases, progress, detected devices, input rate, logs, and user actions.
+- Reads the controller battery level from Windows when the Bluetooth driver exposes it, including the P1-P4 dashboard and the same compact pill overlay used by the Linux edition: white text normally and red below 10%.
+- Includes a visual controller test, button highlights, stick and trigger telemetry, and native low-latency rumble tests.
+- Lets hardware testers switch the live rumble transport from the Home page between Auto, the original HID stream, dedicated Win32 `WriteFile`, `HidD_SetOutputReport`, and experimental `HidD_SetFeature`; logs record the requested and effective route.
+- Keeps all HID output experiments inside the unified Windows installation, with one identity, one update channel, and one set of settings and logs.
+- Provides an Xbox-first visual mapping editor: click a target on the controller image and press the physical button to associate it. Manual recording, guided **Map all**, named profiles, conflict prevention, and live runtime reload remain available.
+- Supports preferred physical-controller profiles based on the Bluetooth address, keeping P1-P4 ordering predictable across reconnects.
+- Runs 36 configurable Assistant/Capture shortcuts directly in the Windows receiver, with live configuration reload and game-input suppression while a macro chord is held.
+- Uses modern Windows Bluetooth LE discovery and pairing first, with the compatible Win32 route retained as an automatic fallback.
+- Reads battery from Windows device properties and falls back to the Stadia BLE Battery Service (`0x180F` / `0x2A19`) when available.
+- Includes a Windows Native Controller Doctor, one-click repair, capacity report, richer support bundle, and automatic virtual-slot expansion when another Stadia controller appears.
+- Offers Italian and English UI, a focused 1280x820 at 100% DPI layout check, and multi-monitor window recovery.
+- Downloads verified updates in-app and keeps a rollback copy in case the new version does not remain healthy.
+- Keeps technical configuration out of the normal user flow.
 
----
-
-## ⌨️ The Macro Shortcut System
-
-Stadia X unlocks the two middle buttons (**Assistant** and **Capture**) to act like "Shift" keys for your controller, giving you **36 bindable shortcuts** in total (17 Assistant chords + 17 Capture chords + 2 solo presses).
-
-Open `stadia_buttons.ini` in Notepad to configure your shortcuts. By holding Assistant or Capture, you can press any other button on the controller to trigger Windows keyboard shortcuts, media controls, or volume!
-
-**Examples included by default:**
-* `Capture + D-Pad Up/Down` = Volume Up/Volume Down
-* `Capture + D-Pad Left/Right` = Next/Previous Track
-* `Assistant + L3` = Ctrl+Alt+Delete
-
-### 🗂️ Alternate Layouts
-
-Don't want to build your own config from scratch? The `Alternate_Layouts` folder includes three ready-made profiles:
-
-| File | Best for |
+| Dashboard | Controller connection |
 |---|---|
-| `stadia_buttons PC.ini` | Windows productivity — Copilot, Snipping Tool, window snapping, clipboard |
-| `stadia_buttons GAMING.ini` | RPGs & survival games — Inventory, Map, Quick Save, Hotbars, Push-to-Talk |
-| `stadia_buttons UTILS.ini` | Capture & streaming — NVIDIA Overlay, Game Bar, screenshots, FPS counter |
+| ![Windows Native dashboard](docs/screenshots/home.png) | ![Detected controllers and connection progress](docs/screenshots/controllers.png) |
 
-To use one, copy it from `Alternate_Layouts` into the main folder and rename it to `stadia_buttons.ini`.
+### Visual Mapping
 
----
+![Xbox-first Stadia controller mapping editor](docs/screenshots/mapping.png)
 
-## ⚠️ Troubleshooting
+## Install
 
-**1. Windows Defender / SmartScreen blocks the script or `.exe`**
-Because Stadia X uses a custom-compiled executable (`stadia_receiver.exe`) to inject controller and keyboard inputs, some antivirus software may flag it as suspicious. This is a false positive. Click "More Info" → "Run Anyway", or for a permanent fix, add the Stadia X folder to your antivirus exclusions.
+1. Open the [latest releases](https://github.com/jkid92/Stadia-XYZ/releases).
+2. Download `Stadia-X-Windows-Native-<version>-Setup.exe` from the latest release tagged `windows-native-v...`.
+3. Run the setup and launch **Stadia X Windows Native**.
+4. Put an unpaired Stadia controller in Bluetooth pairing mode.
+5. Press **Start**. Stadia X searches, pairs, checks drivers, protects physical input, creates the virtual Xbox 360 pad, and starts forwarding input automatically.
 
-**2. Script crashes with "Virtual Machine Platform is not enabled"**
-You need to enable hardware virtualization in your BIOS. Look for `VT-x` (Intel) or `SVM / AMD-V` (AMD) and set it to Enabled.
+Setup requests administrator permission once and installs the required HidHide and usbip-win2 drivers silently when missing. The first usbip-win2 installation can require one Windows restart; subsequent starts are automatic. The .NET 10 runtime and VIIPER executable are bundled, so no separate runtime or configuration tool is required.
 
-**3. Script asks for my Bluetooth BUSID manually**
-Sometimes Windows names your Bluetooth adapter strangely. If it asks for your BUSID, look at the list printed on the screen, find the item that looks like your Bluetooth adapter (e.g., "Intel Wireless Bluetooth"), and type the number next to it (e.g., `1-14`).
+## Daily Use
 
-**4. `bluetoothctl: command not found`**
-This happens on a clean Ubuntu WSL install where the `bluez` package is missing. The script now installs it automatically, but if you hit this on an older version, open a WSL terminal and run:
+1. Turn on the paired Stadia controller.
+2. Open Stadia X Windows Native.
+3. Press **Start**.
+4. Open **Mapping + Test** to confirm buttons and sticks or customize the mapping.
+5. Additional paired controllers are detected and added to the running receiver automatically.
+6. Press **Stop and restore** before troubleshooting the physical device or uninstalling drivers.
+
+## How It Works
+
+```mermaid
+flowchart LR
+    A["Stadia controller over Bluetooth"] --> B["Windows HID reader"]
+    B --> C["Stadia to Xbox mapping"]
+    C --> D["VIIPER local client/server"]
+    D --> E["usbip-win2 virtual Xbox 360 pad"]
+    E --> G["Game"]
+    F["HidHide input isolation"] -. blocks duplicate physical input .-> G
+    A --> F
+    G -. rumble .-> E
+    E -. feedback .-> D
+    D -. per-pad rumble via native HID .-> A
 ```
-sudo apt-get update && sudo apt-get install -y bluez
+
+The physical device remains visible to Stadia X but is hidden from games. The virtual Xbox 360 pad is the only gameplay input device, preventing duplicated presses.
+
+Internally, the receiver targets a virtual-gamepad interface and sends bounded latest-state reports to the private VIIPER process over localhost. VIIPER presents each slot through usbip-win2 as an Xbox 360 controller and returns per-pad rumble feedback. HID parsing, mapping profiles, reconnection, telemetry, and the UI remain independent from the virtual bus. Legacy WSL bridge commands are rejected by the Windows Native executable.
+
+## Requirements
+
+- Windows 10 or Windows 11, 64-bit.
+- A Bluetooth adapter supported by Windows.
+- A Stadia controller already switched to Bluetooth mode.
+- Administrator permission when Windows needs to install or configure drivers.
+
+The application package includes its .NET 10 runtime, the official VIIPER standalone server, and the HidHide and usbip-win2 installers. Their pinned hashes and Authenticode publishers are checked before automatic installation. `winget` is not required by the end user.
+
+## Recovery And Logs
+
+- **Check** refreshes the physical controller inventory without starting the virtual route.
+- **Stop and restore** stops the receiver and disables the HidHide cloak, even after a partial startup.
+- **Connection details** opens the latest controller probe report.
+- **Logs** shows the native timeline, user actions, and application diagnostics.
+- **Support** creates a bundle with logs and environment details for issue reports.
+
+If Start cannot find a controller, put it in Bluetooth pairing mode and press **Start** again. **Repair** restores input isolation, restarts known Stadia devices, rescans Windows hardware, and relaunches the receiver as one operation.
+
+## Build From Source
+
+```powershell
+dotnet build src\StadiaX.ControlCenter\StadiaX.ControlCenter.csproj -c Release
+./build/Package-WindowsNative.ps1 -Version local
+./build/Build-WindowsNativeInstaller.ps1 -Version local
 ```
 
----
+The release workflow builds one self-contained package, installer, and SHA-256 set for tags matching `windows-native-v*`.
 
-## 🏆 Credits & Acknowledgements
-* **[jocxfin]**: Original author of the `stadia-w-rumble-windows` proof-of-concept, which provided the foundational C++ UDP bridge and ViGEm implementation this project was built upon.
-* **[Nefarius]**: Creator of the ViGEmBus driver, making Xbox 360 controller emulation possible on Windows.
+## Release Policy
+
+- **Active**: the stable [Windows Native release](https://github.com/jkid92/Stadia-XYZ/releases/tag/windows-native-v0.9.6).
+- **Historical Linux/WSL**: `v0.5.41`.
+- **Last ViGEm-based Windows release**: `windows-native-v0.9.2`.
+
+Intermediate editions and separate HID Lab packages are retired. Their functionality continues in the unified Windows line.
+
+## Credits
+
+- [VIIPER](https://github.com/Alia5/VIIPER) for local virtual USB device emulation and its C# client.
+- [usbip-win2](https://github.com/vadimgrn/usbip-win2) for the signed Windows USB/IP driver and client.
+- [HidHide](https://github.com/nefarius/HidHide) for physical input isolation.
+- [HidSharp](https://github.com/IntergatedCircuits/HidSharp) for native HID access.
+- [Scalee/stadia-dongle](https://github.com/Scalee/stadia-dongle) and [danzig666/stadia-dongle-esp](https://github.com/danzig666/stadia-dongle-esp) as independent protocol and reconnect references. Their GPL source is not incorporated into Stadia X.
+
+Stadia X is an independent community project and is not affiliated with Google, Microsoft, or Nefarius Software Solutions.
