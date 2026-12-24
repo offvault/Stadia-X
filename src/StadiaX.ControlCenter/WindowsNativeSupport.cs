@@ -113,6 +113,68 @@ internal sealed class HidHideManager
             : await _runner.RunAsync(cli, args, _paths.Root, 30000, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<CommandResult> GetCloakStateAsync(CancellationToken cancellationToken = default)
+    {
+        var cli = CliPath;
+        if (cli is null)
+        {
+            return new CommandResult(-1, "", "HidHideCLI.exe was not found.");
+        }
+
+        return await _runner.RunAsync(
+            cli,
+            new[] { "--cloak-state" },
+            _paths.Root,
+            10000,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<CommandResult> EnableCloakAsync(
+        bool elevated,
+        CancellationToken cancellationToken = default)
+    {
+        var cli = CliPath;
+        if (cli is null)
+        {
+            return new CommandResult(-1, "", "HidHideCLI.exe was not found.");
+        }
+
+        var args = new[] { "--cloak-on" };
+        return elevated
+            ? await RunElevatedAsync(cli, args, cancellationToken).ConfigureAwait(false)
+            : await _runner.RunAsync(cli, args, _paths.Root, 30000, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    public static bool TryParseCloakState(string? output, out bool enabled)
+    {
+        if (output?.Contains("--cloak-on", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            enabled = true;
+            return true;
+        }
+
+        if (output?.Contains("--cloak-off", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            enabled = false;
+            return true;
+        }
+
+        enabled = false;
+        return false;
+    }
+
+    public static void RunSelfTest()
+    {
+        if (!TryParseCloakState("--cloak-on", out var enabled) || !enabled ||
+            !TryParseCloakState("status: --CLOAK-OFF", out enabled) || enabled ||
+            TryParseCloakState("unknown", out _) ||
+            WindowsCommandLineQuote("--cloak-on") != "--cloak-on" ||
+            WindowsCommandLineQuote(@"C:\Path With Spaces\app.exe") != "\"C:\\Path With Spaces\\app.exe\"")
+        {
+            throw new InvalidOperationException("HidHide cloak-state parsing self-test failed.");
+        }
+    }
+
     public async Task<CommandResult> DisableCloakAsync(
         bool elevated,
         CancellationToken cancellationToken = default)
@@ -209,6 +271,11 @@ internal sealed class HidHideManager
         if (value.Length == 0)
         {
             return "\"\"";
+        }
+
+        if (!value.Any(char.IsWhiteSpace) && !value.Contains('"'))
+        {
+            return value;
         }
 
         var builder = new StringBuilder(value.Length + 2);

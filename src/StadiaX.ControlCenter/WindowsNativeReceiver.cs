@@ -120,23 +120,24 @@ internal sealed class WindowsNativeReceiver
                 "START",
                 $"Opening input from {devices.Length} Stadia controller(s)");
             _status.Write("WINDOWS_NATIVE_READY", $"Starting Windows Native input for {devices.Length} controller(s)");
-            WriteReadyMarker(devices.Length);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var controllerTasks = devices
-                .Select((device, index) => Task.Run(() => RunControllerAsync(index, device, linked.Token), linked.Token))
-                .ToArray();
             var rumbleServer = new WindowsNativeRumbleUdpServer(
                 controllerIndex => controllerIndex >= 0 && controllerIndex < _rumbleWriters.Length ? _rumbleWriters[controllerIndex] : null,
                 LogInfo,
                 LogError);
-            var tasks = controllerTasks
-                .Append(Task.Run(() => rumbleServer.RunAsync(linked.Token), linked.Token))
+            using var rumbleSocket = rumbleServer.TryListen();
+            var rumblePort = (rumbleSocket?.Client.LocalEndPoint as System.Net.IPEndPoint)?.Port ?? 0;
+            WriteReadyMarker(devices.Length, rumblePort);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var controllerTasks = devices
+                .Select((device, index) => Task.Run(() => RunControllerAsync(index, device, linked.Token), linked.Token))
                 .ToArray();
+            var tasks = rumbleSocket is null ? controllerTasks :
+                controllerTasks.Append(rumbleServer.RunAsync(rumbleSocket, linked.Token)).ToArray();
 
             try
             {
                 var shutdownTask = Task.Delay(Timeout.InfiniteTimeSpan, linked.Token);
-                var completed = await Task.WhenAny(tasks.Append(shutdownTask)).ConfigureAwait(false);
+                var completed = await Task.WhenAny(controllerTasks.Append(shutdownTask)).ConfigureAwait(false);
                 if (completed == shutdownTask || cancellationToken.IsCancellationRequested)
                 {
                     linked.Cancel();
@@ -155,10 +156,7 @@ internal sealed class WindowsNativeReceiver
                     return 0;
                 }
 
-                var workerIndex = Array.IndexOf(tasks, completed);
-                var workerName = workerIndex >= 0 && workerIndex < controllerTasks.Length
-                    ? $"P{workerIndex + 1} controller loop"
-                    : "rumble server";
+                var workerName = $"P{Array.IndexOf(controllerTasks, completed) + 1} controller loop";
                 var workerFailure = completed.Exception?.GetBaseException();
                 linked.Cancel();
                 try
@@ -201,8 +199,8 @@ internal sealed class WindowsNativeReceiver
         finally
         {
             DeleteReadyMarker();
-            ClearControllerTelemetry();
             CleanupVirtualGamepads();
+            ClearControllerTelemetry();
             _macroEngine.Dispose();
             LogInfo("Windows Native receiver stopped");
         }
@@ -321,13 +319,12 @@ internal sealed class WindowsNativeReceiver
                         }
 
                         var outputState = _macroEngine.ProcessState(controllerIndex, state);
+                        var report = ControllerStateMapper.ToXusb(outputState, _mappingProvider.GetCurrent());
                         var virtualGamepads = _virtualGamepads;
                         var updateError = "bus unavailable";
-                        if (virtualGamepads is null ||
-                            !virtualGamepads.TryUpdate(
-                                controllerIndex,
-                                ControllerStateMapper.ToXusb(outputState, _mappingProvider.GetCurrent()),
-                                out updateError))
+                        var submitted = virtualGamepads is not null &&
+                                        virtualGamepads.TryUpdate(controllerIndex, report, out updateError);
+                        if (!submitted)
                         {
                             ReportVirtualUpdateFailure(controllerIndex, updateError);
                         }
@@ -336,7 +333,7 @@ internal sealed class WindowsNativeReceiver
                             ReportVirtualUpdateRecovered(controllerIndex);
                         }
 
-                        WriteTelemetrySafely(controllerIndex, state);
+                        WriteTelemetrySafely(controllerIndex, state, submitted ? report.Buttons : null);
                     }
                 }
                 finally
@@ -483,11 +480,23 @@ internal sealed class WindowsNativeReceiver
         DeactivateTelemetrySafely(controllerIndex);
     }
 
-    private void WriteTelemetrySafely(int controllerIndex, ControllerState state)
+    private void WriteTelemetrySafely(int controllerIndex, ControllerState state, ushort? submittedButtons)
     {
         try
         {
-            _telemetryWriter.Write(controllerIndex, state);
+            _telemetryWriter.Write(controllerIndex, state, submittedButtons);
+        }
+        catch (Exception ex)
+        {
+            ReportTelemetryError(controllerIndex, ex);
+        }
+    }
+
+    private void RecordSentButtonsSafely(int controllerIndex, ushort buttons)
+    {
+        try
+        {
+            _telemetryWriter.RecordSentButtons(controllerIndex, buttons);
         }
         catch (Exception ex)
         {
@@ -530,6 +539,7 @@ internal sealed class WindowsNativeReceiver
     {
         _virtualGamepads = _virtualGamepadFactory.Create(targetCount);
         _virtualGamepads.RumbleRequested += OnRumble;
+        _virtualGamepads.ButtonsSent += RecordSentButtonsSafely;
         foreach (var warning in _virtualGamepads.InitializationWarnings)
         {
             LogError("Virtual controller initialization warning: {0}", warning);
@@ -639,10 +649,11 @@ internal sealed class WindowsNativeReceiver
         }
 
         virtualGamepads.RumbleRequested -= OnRumble;
+        virtualGamepads.ButtonsSent -= RecordSentButtonsSafely;
         virtualGamepads.Dispose();
     }
 
-    private void WriteReadyMarker(int controllerCount)
+    private void WriteReadyMarker(int controllerCount, int rumblePort)
     {
         Directory.CreateDirectory(_paths.LogDirectory);
         using var process = Process.GetCurrentProcess();
@@ -650,7 +661,7 @@ internal sealed class WindowsNativeReceiver
         var tempPath = WindowsNativeRuntime.ReadyTempPath(_paths);
         File.WriteAllText(
             tempPath,
-            $"{DateTimeOffset.Now:O}|pid={Environment.ProcessId}|controllers={controllerCount}|processStartUtc={process.StartTime.ToUniversalTime():O}{Environment.NewLine}");
+            $"{DateTimeOffset.Now:O}|pid={Environment.ProcessId}|controllers={controllerCount}|processStartUtc={process.StartTime.ToUniversalTime():O}|rumblePort={rumblePort}{Environment.NewLine}");
         File.Move(tempPath, path, overwrite: true);
     }
 
@@ -758,9 +769,9 @@ internal sealed class WindowsNativeHidMapper
                     switch (id)
                     {
                         case 0x30: lx = ScaleAxis(logical, value.DataItem); break;
-                        case 0x31: ly = ScaleAxis(logical, value.DataItem); break;
+                        case 0x31: ly = InvertAxis(ScaleAxis(logical, value.DataItem)); break;
                         case 0x32: rx = ScaleAxis(logical, value.DataItem); break;
-                        case 0x35: ry = ScaleAxis(logical, value.DataItem); break;
+                        case 0x35: ry = InvertAxis(ScaleAxis(logical, value.DataItem)); break;
                         case 0x36: leftTrigger = ScaleTrigger(logical, value.DataItem); break;
                         case 0x37: rightTrigger = ScaleTrigger(logical, value.DataItem); break;
                         case 0x39: buttons |= DpadFromHat(logical); break;
@@ -825,15 +836,15 @@ internal sealed class WindowsNativeHidMapper
             data[8],
             data[9],
             ScaleRawStick(data[4]),
-            ScaleRawStick(data[5]),
+            InvertAxis(ScaleRawStick(data[5])),
             ScaleRawStick(data[6]),
-            ScaleRawStick(data[7]));
+            InvertAxis(ScaleRawStick(data[7])));
         return true;
     }
 
     internal static void RunSelfTest()
     {
-        byte[] report = [0x03, 0x01, 0xD3, 0x77, 0x80, 0x01, 0xFF, 0x80, 0x20, 0xE0];
+        byte[] report = [0x03, 0x01, 0xD3, 0x77, 0x80, 0x01, 0xFF, 0xFF, 0x20, 0xE0];
         if (!TryParseKnownStadiaReport(report, out var state) ||
             !state.Has(ButtonBits.A) ||
             !state.Has(ButtonBits.B) ||
@@ -850,8 +861,9 @@ internal sealed class WindowsNativeHidMapper
             state.TriggerLeft != 0x20 ||
             state.TriggerRight != 0xE0 ||
             state.StickLeftX != 0 ||
-            state.StickLeftY >= 0 ||
-            state.StickRightX <= 0)
+            state.StickLeftY <= 0 ||
+            state.StickRightX <= 0 ||
+            state.StickRightY >= 0)
         {
             throw new InvalidOperationException("Known Stadia HID report parser self-test failed.");
         }
@@ -916,6 +928,11 @@ internal sealed class WindowsNativeHidMapper
 
         var normalized = (value - 128) / 127d;
         return (short)Math.Clamp((int)Math.Round(normalized * 32767), -32767, 32767);
+    }
+
+    private static short InvertAxis(short value)
+    {
+        return value == short.MinValue ? short.MaxValue : (short)-value;
     }
 
     private static byte ScaleTrigger(int value, DataItem item)

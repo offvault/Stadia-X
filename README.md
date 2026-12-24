@@ -115,7 +115,7 @@ The release workflow builds one self-contained package, installer, and SHA-256 s
 
 ## Release Policy
 
-- **Active**: the latest unified experimental Windows release.
+- **Active**: the stable [Windows Native release](https://github.com/jkid92/Stadia-XYZ/releases/tag/windows-native-v0.9.5).
 - **Historical Linux/WSL**: `v0.5.41`.
 - **Last ViGEm-based Windows release**: `windows-native-v0.9.2`.
 

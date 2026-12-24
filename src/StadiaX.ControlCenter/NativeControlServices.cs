@@ -35,6 +35,8 @@ internal sealed record WindowsNativeCapacityEstimate(
     string AdapterName,
     int OtherActiveBluetoothDevices);
 
+internal readonly record struct ControllerButtonTrace(uint PhysicalButtons, ushort? SubmittedButtons);
+
 internal sealed record ControllerTelemetryRow(
     int Index,
     bool Active,
@@ -46,7 +48,11 @@ internal sealed record ControllerTelemetryRow(
     int StickLeftY,
     int StickRightX,
     int StickRightY,
-    IReadOnlyDictionary<string, bool> Buttons);
+    IReadOnlyDictionary<string, bool> Buttons,
+    ControllerButtonTrace? CurrentTrace = null,
+    ControllerButtonTrace? LastPress = null,
+    ushort? SentButtons = null,
+    ushort? LastSentPress = null);
 
 internal sealed record ControllerTelemetrySnapshot(DateTimeOffset ReadAt, IReadOnlyList<ControllerTelemetryRow> Controllers);
 
@@ -326,9 +332,13 @@ internal sealed class NativeControlServices
             throw new InvalidOperationException($"Vibration is disabled for P{controllerIndex}.");
         }
 
-        if (IsWindowsNativeReceiverActive())
+        if (WindowsNativeRuntime.TryGetActiveReceiver(_paths, out _, out _, out var rumblePort))
         {
-            await SendWindowsNativeRumbleTestAsync(controllerIndex, largeMotor, smallMotor, durationMs).ConfigureAwait(false);
+            if (rumblePort == 0)
+            {
+                throw new InvalidOperationException("The vibration test listener is unavailable. Controller input is still active.");
+            }
+            await SendWindowsNativeRumbleTestAsync(rumblePort, controllerIndex, largeMotor, smallMotor, durationMs).ConfigureAwait(false);
             return;
         }
 
@@ -353,20 +363,20 @@ internal sealed class NativeControlServices
     public async Task SetControllerRumbleEnabledAsync(int controllerIndex, bool enabled)
     {
         _ = ControllerRumbleSettingsStore.SetEnabled(_paths.RumbleSettings, controllerIndex, enabled);
-        if (!enabled && IsWindowsNativeReceiverActive())
+        if (!enabled && WindowsNativeRuntime.TryGetActiveReceiver(_paths, out _, out _, out var rumblePort) && rumblePort != 0)
         {
             using var udp = new UdpClient(AddressFamily.InterNetwork);
-            udp.Connect(new IPEndPoint(IPAddress.Loopback, WindowsNativeRuntime.RumblePort));
+            udp.Connect(new IPEndPoint(IPAddress.Loopback, rumblePort));
             await udp.SendAsync(
                 WindowsNativeRumbleProtocol.BuildPacket(controllerIndex - 1, 0, 0),
                 6).ConfigureAwait(false);
         }
     }
 
-    private async Task SendWindowsNativeRumbleTestAsync(int controllerIndex, byte largeMotor, byte smallMotor, int durationMs)
+    private static async Task SendWindowsNativeRumbleTestAsync(int rumblePort, int controllerIndex, byte largeMotor, byte smallMotor, int durationMs)
     {
         using var udp = new UdpClient(AddressFamily.InterNetwork);
-        udp.Connect(new IPEndPoint(IPAddress.Loopback, WindowsNativeRuntime.RumblePort));
+        udp.Connect(new IPEndPoint(IPAddress.Loopback, rumblePort));
         await udp.SendAsync(WindowsNativeRumbleProtocol.BuildPacket(controllerIndex - 1, largeMotor, smallMotor), 6).ConfigureAwait(false);
         await Task.Delay(Math.Clamp(durationMs, 80, 1500)).ConfigureAwait(false);
         await udp.SendAsync(WindowsNativeRumbleProtocol.BuildPacket(controllerIndex - 1, 0, 0), 6).ConfigureAwait(false);
@@ -1176,7 +1186,8 @@ bluetoothctl devices 2>&1 || true
         JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(File.ReadAllText(_paths.ControllerState));
+            using var stream = File.Open(_paths.ControllerState, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            document = JsonDocument.Parse(stream);
         }
         catch (IOException)
         {
@@ -1247,11 +1258,31 @@ bluetoothctl devices 2>&1 || true
                 ReadInt(axes, "stick_ly"),
                 ReadInt(axes, "stick_rx"),
                 ReadInt(axes, "stick_ry"),
-                buttons));
+                buttons,
+                ReadControllerButtonTrace(item),
+                item.TryGetProperty("last_press", out var press) ? ReadControllerButtonTrace(press) : null,
+                ReadButtonMask(item, "sent_buttons"),
+                ReadButtonMask(item, "last_sent_press")));
         }
 
         return new ControllerTelemetrySnapshot(dataTimestamp, rows);
     }
+
+    private static ControllerButtonTrace? ReadControllerButtonTrace(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Object ||
+            !value.TryGetProperty("physical_buttons", out var physical) ||
+            physical.ValueKind != JsonValueKind.Number || !physical.TryGetUInt32(out var buttons))
+        {
+            return null;
+        }
+
+        return new ControllerButtonTrace(buttons, ReadButtonMask(value, "submitted_buttons"));
+    }
+
+    private static ushort? ReadButtonMask(JsonElement value, string property) =>
+        value.TryGetProperty(property, out var mask) && mask.ValueKind == JsonValueKind.Number &&
+        mask.TryGetUInt16(out var buttons) ? buttons : null;
 
     public async Task<string> CreateSessionReportAsync()
     {

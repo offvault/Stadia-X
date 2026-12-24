@@ -19,10 +19,11 @@ internal sealed class ReleaseChecker
         using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
         var release = json.RootElement.EnumerateArray().FirstOrDefault(candidate =>
             candidate.TryGetProperty("tag_name", out var tag) &&
-            (tag.GetString() ?? "").StartsWith("windows-native-v", StringComparison.OrdinalIgnoreCase));
+            (tag.GetString() ?? "").StartsWith("windows-native-v", StringComparison.OrdinalIgnoreCase) &&
+            candidate.TryGetProperty("prerelease", out var prerelease) && prerelease.ValueKind == JsonValueKind.False);
         if (release.ValueKind == JsonValueKind.Undefined)
         {
-            throw new InvalidOperationException("No Windows Native release was found.");
+            throw new InvalidOperationException("No stable Windows Native release was found.");
         }
 
         return ParseRelease(release);

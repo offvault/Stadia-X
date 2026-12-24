@@ -9,6 +9,7 @@ internal sealed class WindowsNativeOrchestrator
 {
     private const int MaxControllers = 4;
     private const int StartPhaseCount = 5;
+    private static readonly TimeSpan CloakGuardInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan StartLockMaxAge = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan StopSignalMaxAge = TimeSpan.FromMinutes(10);
 
@@ -52,6 +53,7 @@ internal sealed class WindowsNativeOrchestrator
                 $"Receiver pid={activePid} slots={activeControllers}; present Stadia controllers={visibleControllers}");
             if (visibleControllers <= activeControllers)
             {
+                await EnsureActiveCloakAsync(hidHide, status, CancellationToken.None).ConfigureAwait(false);
                 ReportAlreadyRunning(status, activePid, activeControllers);
                 return 0;
             }
@@ -238,6 +240,8 @@ internal sealed class WindowsNativeOrchestrator
         status.Write("WINDOWS_NATIVE_HIDHIDE_OK", "Physical Stadia HID devices are hidden; HidHide cloak remains enabled");
         var exitCode = 1;
         var inputRestored = false;
+        using var cloakGuardCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
+        var cloakGuard = MaintainCloakAsync(hidHide, status, cloakGuardCancellation.Token);
         try
         {
             var receiver = new WindowsNativeReceiver(_paths, status, scanner, devices);
@@ -253,6 +257,14 @@ internal sealed class WindowsNativeOrchestrator
         }
         finally
         {
+            cloakGuardCancellation.Cancel();
+            try
+            {
+                await cloakGuard.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cloakGuardCancellation.IsCancellationRequested)
+            {
+            }
             inputRestored = await RestorePhysicalInputSafelyAsync(hidHide, status).ConfigureAwait(false);
         }
 
@@ -268,6 +280,70 @@ internal sealed class WindowsNativeOrchestrator
             "WINDOWS_NATIVE_EXITED",
             $"Windows Native receiver exited with code {finalExitCode}; receiver={exitCode} physicalInputRestored={inputRestored}");
         return finalExitCode;
+    }
+
+    private async Task MaintainCloakAsync(
+        HidHideManager hidHide,
+        StatusWriter status,
+        CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            await Task.Delay(CloakGuardInterval, cancellationToken).ConfigureAwait(false);
+            await EnsureActiveCloakAsync(hidHide, status, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task EnsureActiveCloakAsync(
+        HidHideManager hidHide,
+        StatusWriter status,
+        CancellationToken cancellationToken)
+    {
+        CommandResult state;
+        try
+        {
+            state = await hidHide.GetCloakStateAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            status.Write("WINDOWS_NATIVE_HIDHIDE_GUARD_WARN", "Could not read HidHide cloak state: " + ex.Message);
+            return;
+        }
+
+        if (state.ExitCode == 0 && HidHideManager.TryParseCloakState(state.Output, out var enabled) && enabled)
+        {
+            return;
+        }
+
+        status.Write(
+            "WINDOWS_NATIVE_HIDHIDE_GUARD_REPAIR",
+            $"HidHide cloak was not enabled; restoring physical-controller isolation (stateExit={state.ExitCode})");
+        CommandResult repair;
+        try
+        {
+            repair = await hidHide.EnableCloakAsync(
+                elevated: !IsAdministrator(),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            status.Write("WINDOWS_NATIVE_HIDHIDE_GUARD_FAILED", "Could not restore HidHide cloak: " + ex.Message);
+            return;
+        }
+
+        status.Write(
+            repair.ExitCode == 0 ? "WINDOWS_NATIVE_HIDHIDE_GUARD_OK" : "WINDOWS_NATIVE_HIDHIDE_GUARD_FAILED",
+            repair.ExitCode == 0
+                ? "HidHide cloak restored; games can only see the virtual Xbox controller(s)"
+                : $"HidHide cloak restore failed exit={repair.ExitCode} output={Shorten(FirstNonEmpty(repair.Output, repair.Error, "none"), 260)}");
     }
 
     public async Task<int> StopAsync()

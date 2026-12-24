@@ -50,6 +50,7 @@ internal static class UiLayoutAudit
         }
         else
         {
+            PopulateDashboardSample(tabs.TabPages["Dashboard"]);
             try
             {
                 var snapshotPath = SaveSnapshot(form, auditSurface, tabs, paths, density, reportKey, scaledFrameSize);
@@ -80,7 +81,25 @@ internal static class UiLayoutAudit
                     tabs.SelectedTab = page;
                     LayoutTree(auditSurface);
                     Application.DoEvents();
-                    ValidateTree(auditSurface, $"{logicalSize.Width}x{logicalSize.Height}@{scalePercent}%/{page.Text}", issues);
+                    var scenario = $"{logicalSize.Width}x{logicalSize.Height}@{scalePercent}%/{page.Text}";
+                    ValidateTree(auditSurface, scenario, issues);
+                    if (page.Name == "Dashboard")
+                    {
+                        ValidateDashboardCardContents(page, scenario, issues);
+                    }
+                }
+            }
+
+            if (density == "compact" && tabs.TabPages["Dashboard"] is { } dashboard)
+            {
+                tabs.SelectedTab = dashboard;
+                foreach (var dashboardSize in new[] { new Size(800, 680), new Size(1580, 900) })
+                {
+                    SetAuditSize(form, auditSurface, AtScale(dashboardSize, scalePercent), scaledFrameSize);
+                    var scenario = $"{dashboardSize.Width}x{dashboardSize.Height}@{scalePercent}%/{dashboard.Text}";
+                    observations.Add($"dashboard-responsive={scenario}");
+                    ValidateTree(dashboard, scenario, issues);
+                    ValidateDashboardCardContents(dashboard, scenario, issues);
                 }
             }
         }
@@ -109,6 +128,71 @@ internal static class UiLayoutAudit
             ("issues", issues.Count.ToString()),
             ("report", reportPath));
         return issues.Count == 0 ? 0 : 1;
+    }
+
+    private static void PopulateDashboardSample(TabPage? page)
+    {
+        if (page is null)
+        {
+            return;
+        }
+
+        var translate = UiLocalization.Current;
+        SetLabel("DashboardSummaryTitle", string.Format(translate.Translate("{0} Stadia controllers detected"), 2));
+        SetLabel("DashboardSummaryDetails",
+            "Connection: Bluetooth LE through Windows\r\nInput commands: HidSharp HID ready; waiting for reports\r\n" +
+            "Virtual output: VIIPER -> usbip-win2 -> Xbox 360 | Rumble commands: HidD_SetFeature\r\n" +
+            "Detected 2 | protected 2 | last input 11:25:36");
+        for (var slot = 1; slot <= 2; slot++)
+        {
+            SetLabel($"DashboardP{slot}Name", "Controller gioco compatibile HID");
+            SetLabel($"DashboardP{slot}Status", translate.Translate("Ready"));
+            SetLabel($"DashboardP{slot}Battery", translate.Translate(slot == 1 ? "Battery: 50%" : "Battery: 11%"));
+            SetLabel($"DashboardP{slot}Connection", $"Bluetooth LE through Windows\r\nP{slot} | 01:23:45:67:89:AB");
+            if (page.Controls.Find($"DashboardP{slot}BatteryBar", searchAllChildren: true).FirstOrDefault() is ModernProgressBar battery)
+            {
+                battery.Value = slot == 1 ? 50 : 11;
+                battery.ForeColor = slot == 1 ? UiTheme.Accent : UiTheme.Warning;
+            }
+        }
+
+        void SetLabel(string name, string text)
+        {
+            if (page.Controls.Find(name, searchAllChildren: true).FirstOrDefault() is Label label)
+            {
+                label.Text = text;
+            }
+        }
+    }
+
+    private static void ValidateDashboardCardContents(TabPage page, string scenario, ISet<string> issues)
+    {
+        if (page.Controls.Find("DashboardPadGrid", searchAllChildren: true).FirstOrDefault() is not TableLayoutPanel grid)
+        {
+            issues.Add($"{scenario}: dashboard pad grid is missing.");
+            return;
+        }
+
+        var groups = grid.Controls.OfType<GroupBox>()
+            .Concat(page.Controls.Find("DashboardOverview", searchAllChildren: true).OfType<GroupBox>());
+        foreach (var card in groups)
+        {
+            foreach (var child in Descendants(card))
+            {
+                if (child.Parent is { } parent && (child.Height <= 0 || child.Bottom > parent.ClientSize.Height + 2))
+                {
+                    issues.Add($"{scenario}: {card.Name} clips {Describe(child)} vertically ({child.Bounds} in {parent.ClientSize}).");
+                }
+                if (child is Label { AutoEllipsis: true } label)
+                {
+                    ValidateSingleLineText(label, label.Text, label.Font, 2, scenario, issues);
+                }
+                if (child is CheckBox checkBox)
+                {
+                    ValidateSingleLineText(checkBox, checkBox.Text, checkBox.Font, 20, scenario, issues);
+                }
+            }
+        }
     }
 
     private static void ValidateControllerLiveToolbar(Control root, ISet<string> issues)

@@ -1,4 +1,4 @@
-name: Build unified Windows experimental setup
+name: Build Stadia X Windows Native
 
 on:
   workflow_dispatch:
@@ -9,6 +9,7 @@ on:
         type: string
   push:
     branches:
+      - windows-native
       - windows-native-experiment
     tags:
       - "windows-native-v*"
@@ -32,7 +33,7 @@ jobs:
 
       - name: Build C# control center
         shell: pwsh
-        run: ./build/Build-CSharpControlCenter.ps1 -CopyToRoot
+        run: ./build/Build-CSharpControlCenter.ps1 -CopyToRoot -IncludeSdlReference
 
       - name: Test UI layouts
         shell: pwsh
@@ -129,6 +130,8 @@ jobs:
             $ghArgs = @("release", "create", $tag) + $assets + @("--repo", "${{ github.repository }}", "--target", "${{ github.sha }}", "--title", $title, "--generate-notes")
             if ("${{ steps.package_version.outputs.version }}" -match "-") {
               $ghArgs += "--prerelease"
+            } else {
+              $ghArgs += "--latest"
             }
             & gh @ghArgs
           }

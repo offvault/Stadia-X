@@ -11,7 +11,7 @@ namespace StadiaX.ControlCenter;
 
 internal static class WindowsNativeRuntime
 {
-    public const int RumblePort = 45504;
+    private const int LegacyRumblePort = 45504;
     public const int MaxControllers = 4;
 
     public static string ReadyPath(AppPaths paths) => Path.Combine(paths.LogDirectory, "windows-native.ready");
@@ -49,10 +49,14 @@ internal static class WindowsNativeRuntime
         return (removed, warnings);
     }
 
-    public static bool TryGetActiveReceiver(AppPaths paths, out int pid, out int controllers)
+    public static bool TryGetActiveReceiver(AppPaths paths, out int pid, out int controllers) =>
+        TryGetActiveReceiver(paths, out pid, out controllers, out _);
+
+    public static bool TryGetActiveReceiver(AppPaths paths, out int pid, out int controllers, out int rumblePort)
     {
         pid = 0;
         controllers = 0;
+        rumblePort = 0;
         var readyPath = ReadyPath(paths);
         if (!File.Exists(readyPath))
         {
@@ -64,6 +68,7 @@ internal static class WindowsNativeRuntime
         try
         {
             var marker = File.ReadAllText(readyPath).Trim();
+            rumblePort = LegacyRumblePort;
             var timestamp = ReadMarkerTimestamp(marker, readyPath);
             processStart = ReadProcessStartTimestamp(marker, timestamp, out hasExactProcessStart);
             foreach (var part in marker.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -82,12 +87,17 @@ internal static class WindowsNativeRuntime
                 {
                     _ = int.TryParse(pair[1], out controllers);
                 }
+                else if (pair[0].Equals("rumblePort", StringComparison.OrdinalIgnoreCase))
+                {
+                    rumblePort = ushort.TryParse(pair[1], out var port) ? port : 0;
+                }
             }
 
         }
         catch (Exception ex)
         {
             controllers = 1;
+            rumblePort = 0;
             AppDiagnosticsLogger.Record("WINDOWS_NATIVE_READY_MARKER_READ_WARN", ("error", ex.Message));
             return true;
         }
@@ -995,15 +1005,29 @@ internal sealed class WindowsNativeRumbleUdpServer
         _logError = logError;
     }
 
-    public async Task RunAsync(CancellationToken cancellationToken)
+    public UdpClient? TryListen()
+    {
+        UdpClient? udp = null;
+        try
+        {
+            udp = new UdpClient(AddressFamily.InterNetwork);
+            udp.ExclusiveAddressUse = true;
+            udp.Client.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+            _logInfo("Windows Native rumble test listener ready on {0}", new object[] { udp.Client.LocalEndPoint! });
+            return udp;
+        }
+        catch (SocketException ex)
+        {
+            udp?.Dispose();
+            _logError("Windows Native rumble test is unavailable ({0}): {1}", new object[] { ex.SocketErrorCode, ex.Message });
+            return null;
+        }
+    }
+
+    public async Task RunAsync(UdpClient udp, CancellationToken cancellationToken)
     {
         try
         {
-            using var udp = new UdpClient(AddressFamily.InterNetwork);
-            udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-            udp.Client.Bind(new IPEndPoint(IPAddress.Loopback, WindowsNativeRuntime.RumblePort));
-            _logInfo("Windows Native rumble test listener ready on 127.0.0.1:{0}", new object[] { WindowsNativeRuntime.RumblePort });
-
             while (!cancellationToken.IsCancellationRequested)
             {
                 var result = await udp.ReceiveAsync(cancellationToken).ConfigureAwait(false);
@@ -1033,6 +1057,7 @@ internal sealed class WindowsNativeRumbleUdpServer
         catch (Exception ex)
         {
             _logError("Windows Native rumble listener failed: {0}", new object[] { ex.Message });
+            udp.Dispose();
         }
     }
 }

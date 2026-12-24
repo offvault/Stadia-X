@@ -54,6 +54,7 @@ internal sealed class ViiperVirtualGamepadBus : IVirtualGamepadBus
     public IReadOnlyList<string> InitializationWarnings => _initializationWarnings;
 
     public event Action<int, byte, byte>? RumbleRequested;
+    public event Action<int, ushort>? ButtonsSent;
 
     public bool TryUpdate(int controllerIndex, VirtualGamepadReport report, out string error)
     {
@@ -79,6 +80,7 @@ internal sealed class ViiperVirtualGamepadBus : IVirtualGamepadBus
 
         _disposed = true;
         RumbleRequested = null;
+        ButtonsSent = null;
         foreach (var pad in _pads)
         {
             if (pad is null)
@@ -191,7 +193,8 @@ internal sealed class ViiperVirtualGamepadBus : IVirtualGamepadBus
                 index,
                 stream,
                 (controllerIndex, largeMotor, smallMotor) =>
-                    RumbleRequested?.Invoke(controllerIndex, largeMotor, smallMotor));
+                    RumbleRequested?.Invoke(controllerIndex, largeMotor, smallMotor),
+                (controllerIndex, buttons) => ButtonsSent?.Invoke(controllerIndex, buttons));
         }
 
         AppDiagnosticsLogger.Record(
@@ -246,6 +249,7 @@ internal sealed class ViiperVirtualGamepadBus : IVirtualGamepadBus
     {
         private readonly int _controllerIndex;
         private readonly Action<int, byte, byte> _onRumble;
+        private readonly Action<int, ushort> _onButtonsSent;
         private readonly Channel<VirtualGamepadReport> _reports;
         private readonly CancellationTokenSource _cancellation = new();
         private readonly Task _sender;
@@ -257,11 +261,13 @@ internal sealed class ViiperVirtualGamepadBus : IVirtualGamepadBus
         public ViiperPad(
             int controllerIndex,
             ViiperDevice device,
-            Action<int, byte, byte> onRumble)
+            Action<int, byte, byte> onRumble,
+            Action<int, ushort> onButtonsSent)
         {
             _controllerIndex = controllerIndex;
             _device = device;
             _onRumble = onRumble;
+            _onButtonsSent = onButtonsSent;
             _reports = Channel.CreateBounded<VirtualGamepadReport>(
                 new BoundedChannelOptions(1)
                 {
@@ -331,6 +337,7 @@ internal sealed class ViiperVirtualGamepadBus : IVirtualGamepadBus
 
         private async Task SendLoopAsync()
         {
+            ushort? lastSentButtons = null;
             try
             {
                 await foreach (var report in _reports.Reader.ReadAllAsync(_cancellation.Token).ConfigureAwait(false))
@@ -350,6 +357,11 @@ internal sealed class ViiperVirtualGamepadBus : IVirtualGamepadBus
                             CreateInput(report),
                             _cancellation.Token).ConfigureAwait(false);
                         Volatile.Write(ref _lastError, null);
+                        if (report.Buttons != lastSentButtons)
+                        {
+                            lastSentButtons = report.Buttons;
+                            _onButtonsSent(_controllerIndex, report.Buttons);
+                        }
                     }
                     catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
                     {

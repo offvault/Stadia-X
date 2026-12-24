@@ -62,6 +62,7 @@ internal sealed class MainForm : Form
     private readonly ListView _controllerList = new();
     private readonly ListView _buttonMappingList = new();
     private readonly ControllerVisualizer _controllerVisualizer = new();
+    private XboxOutputTestForm? _xboxOutputTestForm;
     private readonly ComboBox _controllerPadCombo = new();
     private readonly Label _controllerVisualStatusLabel = new();
     private readonly ComboBox _mappingProfileCombo = new();
@@ -129,7 +130,6 @@ internal sealed class MainForm : Form
     private readonly Icon _baseIcon;
 
     private DesktopBatteryOverlayForm? _batteryOverlay;
-    private Label? _batteryOverlayLabel;
     private Icon? _batteryIndicatorIcon;
     private bool _linuxRefreshInProgress;
     private bool _suppressSelectionLogging;
@@ -377,7 +377,7 @@ internal sealed class MainForm : Form
         var subtitle = new Label
         {
             Name = "AppSubtitleLabel",
-            Text = "Experimental Windows controller",
+            Text = "Windows Native",
             Font = new Font("Segoe UI", 9),
             ForeColor = Color.FromArgb(202, 213, 225),
             AutoSize = true,
@@ -588,7 +588,7 @@ internal sealed class MainForm : Form
         using var font = new Font("Segoe UI", IsCompactUi() ? 8.25F : 8.75F, FontStyle.Bold);
         var measured = TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
         var scale = Math.Max(1F, DisplayLayout.SystemDpi / (float)DisplayLayout.BaseDpi);
-        var padding = (int)Math.Round((IsCompactUi() ? 18 : 22) * scale);
+        var padding = (int)Math.Round((IsCompactUi() ? 30 : 36) * scale);
         var minimum = (int)Math.Round((IsCompactUi() ? 52 : 60) * scale);
         return Math.Max(minimum, measured + padding);
     }
@@ -596,8 +596,8 @@ internal sealed class MainForm : Form
     private TabPage BuildDashboardPage()
     {
         var page = CreatePage("Home", "Dashboard");
-        var constrained = IsConstrainedUi();
-        var minimumLayoutHeight = constrained ? 730 : IsCompactUi() ? 546 : 598;
+        var compact = IsCompactUi();
+        var minimumLayoutHeight = compact ? 746 : 788;
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
@@ -607,22 +607,25 @@ internal sealed class MainForm : Form
             Height = minimumLayoutHeight,
             MinimumSize = new Size(0, minimumLayoutHeight)
         };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, constrained ? 242 : IsCompactUi() ? 216 : 232));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, constrained ? 340 : IsCompactUi() ? 182 : 198));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, compact ? 222 : 236));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, compact ? 400 : 430));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         page.Controls.Add(layout);
         page.ClientSizeChanged += (_, _) => SizeDashboardLayoutToPage(layout);
 
         var overview = CreateGroup("Control center");
+        overview.Name = "DashboardOverview";
         var overviewLayout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 2,
-            RowCount = 1,
-            Padding = new Padding(14, 16, 14, 12)
+            RowCount = 2,
+            Padding = new Padding(12, 10, 12, 10)
         };
         overviewLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
         overviewLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
+        overviewLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        overviewLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
         overview.Controls.Add(overviewLayout);
 
         var statusLayout = new TableLayoutPanel
@@ -631,14 +634,16 @@ internal sealed class MainForm : Form
             ColumnCount = 1,
             RowCount = 2
         };
-        statusLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+        statusLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         statusLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _dashboardStatusLabel.Name = "DashboardSummaryTitle";
         _dashboardStatusLabel.Text = "Ready";
         _dashboardStatusLabel.Dock = DockStyle.Fill;
-        _dashboardStatusLabel.AutoEllipsis = true;
+        _dashboardStatusLabel.AutoEllipsis = false;
         _dashboardStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
         _dashboardStatusLabel.Font = new Font("Segoe UI", IsCompactUi() ? 12.5F : 15, FontStyle.Bold);
         _dashboardStatusLabel.ForeColor = Color.FromArgb(24, 33, 48);
+        _dashboardDetailLabel.Name = "DashboardSummaryDetails";
         _dashboardDetailLabel.Text = "Connect a Stadia controller, then press Start. Virtual controller setup is automatic.";
         _dashboardDetailLabel.Dock = DockStyle.Fill;
         _dashboardDetailLabel.AutoEllipsis = false;
@@ -676,10 +681,11 @@ internal sealed class MainForm : Form
 
         var cards = new TableLayoutPanel
         {
+            Name = "DashboardPadGrid",
             Dock = DockStyle.Fill,
-            ColumnCount = constrained ? 2 : 4,
-            RowCount = constrained ? 2 : 1,
-            Margin = new Padding(0, 10, 0, 0)
+            ColumnCount = 2,
+            RowCount = 2,
+            Margin = new Padding(0, 8, 0, 0)
         };
         var cardControls = Enumerable.Range(1, 4)
             .Select(BuildDashboardPadCard)
@@ -695,12 +701,10 @@ internal sealed class MainForm : Form
                 cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / cards.ColumnCount));
             }
 
-            var column = constrained ? index % 2 : index;
-            var row = constrained ? index / 2 : 0;
-            cards.Controls.Add(cardControls[index], column, row);
+            cards.Controls.Add(cardControls[index], index % 2, index / 2);
         }
         var reflowPending = false;
-        cards.SizeChanged += (_, _) =>
+        void QueueReflow(object? sender, EventArgs args)
         {
             if (!cards.IsHandleCreated || cards.IsDisposed || reflowPending)
             {
@@ -713,10 +717,12 @@ internal sealed class MainForm : Form
                 reflowPending = false;
                 if (!cards.IsDisposed)
                 {
-                    ReflowDashboardCards(layout, cards, cardControls);
+                    ReflowDashboard(layout, overviewLayout, statusLayout, actionFlow, cards, cardControls);
                 }
             }));
-        };
+        }
+        cards.SizeChanged += QueueReflow;
+        cards.HandleCreated += QueueReflow;
         layout.Controls.Add(cards, 0, 1);
 
         var activity = CreateGroup("Recent user actions");
@@ -728,8 +734,11 @@ internal sealed class MainForm : Form
         return page;
     }
 
-    private static void ReflowDashboardCards(
+    private static void ReflowDashboard(
         TableLayoutPanel pageLayout,
+        TableLayoutPanel overview,
+        Control status,
+        Control actions,
         TableLayoutPanel cards,
         IReadOnlyList<Control> cardControls)
     {
@@ -745,15 +754,31 @@ internal sealed class MainForm : Form
         var responsiveScale = hasAuditScale
             ? Math.Clamp(auditPercent, 100, 200) / 100F
             : Math.Max(1F, cards.DeviceDpi / (float)DisplayLayout.BaseDpi);
-        var responsiveThreshold = (int)Math.Round((compact ? 800 : 900) * responsiveScale);
-        var columns = cards.ClientSize.Width < responsiveThreshold ? 2 : 4;
-        var rows = columns == 2 ? 2 : 1;
+        int Px(int value) => (int)Math.Round(value * responsiveScale);
+        var width = cards.ClientSize.Width;
+        var columns = width >= Px(1000) ? 4 : width >= Px(492) ? 2 : 1;
+        var rows = cardControls.Count / columns;
+        var stackOverview = width < Px(645);
+        var overviewHeight = Px(stackOverview ? compact ? 350 : 370 : compact ? 222 : 236);
+        var cardsHeight = Px(rows * (compact ? 196 : 211) + 8);
+        var minimumHeight = overviewHeight + cardsHeight + pageLayout.Padding.Vertical + Px(96);
+
         if (cards.ColumnCount == columns &&
-            cards.RowCount == rows &&
-            cards.Controls.Count == cardControls.Count)
+            pageLayout.RowStyles[0].Height == overviewHeight &&
+            pageLayout.RowStyles[1].Height == cardsHeight &&
+            overview.GetRow(actions) == (stackOverview ? 1 : 0))
         {
             return;
         }
+
+        pageLayout.SuspendLayout();
+        overview.SuspendLayout();
+        overview.Controls.Remove(actions);
+        overview.SetColumnSpan(status, stackOverview ? 2 : 1);
+        overview.Controls.Add(actions, stackOverview ? 0 : 1, stackOverview ? 1 : 0);
+        overview.SetColumnSpan(actions, stackOverview ? 2 : 1);
+        overview.RowStyles[1].Height = stackOverview ? Px(compact ? 135 : 148) : 0;
+        overview.ResumeLayout(performLayout: true);
 
         cards.SuspendLayout();
         cards.Controls.Clear();
@@ -774,22 +799,12 @@ internal sealed class MainForm : Form
             cards.Controls.Add(cardControls[index], index % columns, index / columns);
         }
 
-        var stacked = columns == 2;
-        var cardsHeight = stacked
-            ? compact ? 340 : 380
-            : compact ? 182 : 220;
-        var minimumHeight = stacked
-            ? compact ? 730 : 770
-            : compact ? 546 : 620;
-        var auditScale = hasAuditScale
-            ? Math.Clamp(auditPercent, 100, 200) / 100F
-            : 1F;
-        pageLayout.RowStyles[1].Height = (int)Math.Round(cardsHeight * auditScale);
-        pageLayout.MinimumSize = new Size(
-            0,
-            (int)Math.Round(minimumHeight * auditScale));
+        pageLayout.RowStyles[0].Height = overviewHeight;
+        pageLayout.RowStyles[1].Height = cardsHeight;
+        pageLayout.MinimumSize = new Size(0, minimumHeight);
         SizeDashboardLayoutToPage(pageLayout);
         cards.ResumeLayout(performLayout: true);
+        pageLayout.ResumeLayout(performLayout: true);
     }
 
     private static void SizeDashboardLayoutToPage(TableLayoutPanel layout)
@@ -801,48 +816,48 @@ internal sealed class MainForm : Form
     private Control BuildDashboardPadCard(int slot)
     {
         var group = CreateGroup("P" + slot);
+        group.Name = $"DashboardP{slot}Card";
         group.Margin = new Padding(4);
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
             RowCount = 6,
-            Padding = IsCompactUi() ? new Padding(10, 9, 10, 7) : new Padding(12, 11, 12, 8)
+            Padding = IsCompactUi() ? new Padding(6, 3, 6, 3) : new Padding(8, 5, 8, 4)
         };
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 30));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 23));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 23));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, IsCompactUi() ? 20 : 24));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 24));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, IsCompactUi() ? 24 : 28));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, IsCompactUi() ? 32 : 38));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 13));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, IsCompactUi() ? 36 : 38));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         group.Controls.Add(layout);
 
         var nameLabel = CreateDashboardValueLabel("No profile", IsCompactUi() ? 9.5F : 11, FontStyle.Bold);
+        nameLabel.Name = $"DashboardP{slot}Name";
+        nameLabel.AutoEllipsis = false;
         var statusLabel = CreateDashboardValueLabel("Waiting", IsCompactUi() ? 8.25F : 9, FontStyle.Bold, Color.FromArgb(92, 106, 126));
-        var batteryLabel = CreateDashboardValueLabel("Virtual pad waiting", IsCompactUi() ? 8.25F : 9);
+        statusLabel.Name = $"DashboardP{slot}Status";
+        var batteryLabel = CreateDashboardValueLabel("Battery: --", IsCompactUi() ? 8.25F : 9);
+        batteryLabel.Name = $"DashboardP{slot}Battery";
+        batteryLabel.TextAlign = ContentAlignment.MiddleRight;
         var batteryBar = new ModernProgressBar
         {
+            Name = $"DashboardP{slot}BatteryBar",
             Dock = DockStyle.Fill,
             Minimum = 0,
             Maximum = 100,
             Value = 0,
             Style = ProgressBarStyle.Continuous,
-            Margin = new Padding(0, 4, 0, 4)
+            Margin = new Padding(0, 2, 0, 2)
         };
         var packetsLabel = CreateDashboardValueLabel("Input 0.0/s", IsCompactUi() ? 8.25F : 9);
         var macLabel = CreateDashboardValueLabel("Automatic mapping", 8, FontStyle.Regular, Color.FromArgb(92, 106, 126));
+        macLabel.Name = $"DashboardP{slot}Connection";
+        macLabel.AutoEllipsis = false;
         var rumbleButton = CreateDashboardRumbleButton(slot);
-        var footer = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1,
-            Margin = new Padding(0)
-        };
-        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
-        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
-        footer.Controls.Add(macLabel, 0, 0);
-        footer.Controls.Add(rumbleButton, 1, 0);
+        var metrics = CreateDashboardCardRow(statusLabel, batteryLabel);
+        var footer = CreateDashboardCardRow(packetsLabel, rumbleButton);
 
         _dashboardPadNameLabels[slot - 1] = nameLabel;
         _dashboardPadStatusLabels[slot - 1] = statusLabel;
@@ -854,12 +869,28 @@ internal sealed class MainForm : Form
         UpdateDashboardRumbleButton(slot);
 
         layout.Controls.Add(nameLabel, 0, 0);
-        layout.Controls.Add(statusLabel, 0, 1);
-        layout.Controls.Add(batteryLabel, 0, 2);
-        layout.Controls.Add(batteryBar, 0, 3);
-        layout.Controls.Add(packetsLabel, 0, 4);
-        layout.Controls.Add(footer, 0, 5);
+        layout.Controls.Add(metrics, 0, 1);
+        layout.Controls.Add(batteryBar, 0, 2);
+        layout.Controls.Add(macLabel, 0, 3);
+        layout.Controls.Add(footer, 0, 4);
         return group;
+    }
+
+    private static TableLayoutPanel CreateDashboardCardRow(Control left, Control right)
+    {
+        var row = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = Padding.Empty
+        };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
+        row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        row.Controls.Add(left, 0, 0);
+        row.Controls.Add(right, 1, 0);
+        return row;
     }
 
     private ModernButton CreateDashboardRumbleButton(int slot)
@@ -957,6 +988,7 @@ internal sealed class MainForm : Form
         {
             Text = text,
             Dock = DockStyle.Fill,
+            Margin = Padding.Empty,
             AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft,
             Font = new Font("Segoe UI", size, style),
@@ -1608,11 +1640,12 @@ internal sealed class MainForm : Form
         var statusRow = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 2,
+            ColumnCount = 3,
             RowCount = 1,
             Margin = new Padding(0)
         };
         statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, IsCompactUi() ? 86 : 98));
         statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, IsCompactUi() ? 74 : 90));
         statusRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         _controllerVisualStatusLabel.AutoSize = false;
@@ -1620,10 +1653,11 @@ internal sealed class MainForm : Form
         _controllerVisualStatusLabel.AutoEllipsis = true;
         _controllerVisualStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
         statusRow.Controls.Add(_controllerVisualStatusLabel, 0, 0);
+        AddControllerLiveButton(statusRow, "Test Xbox", 1, OpenXboxOutputTestAsync);
         AddControllerLiveButton(
             statusRow,
             "State",
-            1,
+            2,
             () =>
             {
                 OpenFileIfExists(_paths.ControllerState);
@@ -1631,6 +1665,20 @@ internal sealed class MainForm : Form
             });
         liveLayout.Controls.Add(statusRow, 0, 2);
         return liveGroup;
+    }
+
+    private Task OpenXboxOutputTestAsync()
+    {
+        if (_xboxOutputTestForm is { IsDisposed: false } existing)
+        {
+            existing.Activate();
+        }
+        else
+        {
+            _xboxOutputTestForm = new XboxOutputTestForm(_native);
+            _xboxOutputTestForm.Show(this);
+        }
+        return Task.CompletedTask;
     }
 
     private Task TestSelectedRumbleAsync()
@@ -4073,10 +4121,10 @@ internal sealed class MainForm : Form
             _lastWindowsNativeRumbleMethod);
 
         _dashboardStatusLabel.Text = activeCount > 0
-            ? $"{activeCount} controller(s) sending input"
+            ? string.Format(_localization.Translate("{0} controllers sending input"), activeCount)
             : stadiaDevices.Length > 0
-                ? $"{stadiaDevices.Length} Stadia controller(s) detected"
-                : "No Stadia controller detected";
+                ? string.Format(_localization.Translate("{0} Stadia controllers detected"), stadiaDevices.Length)
+                : _localization.Translate("No Stadia controller detected");
         _dashboardDetailLabel.Text =
             $"Connection: {transports}{(receiverActive ? "" : " (receiver stopped)")}{Environment.NewLine}" +
             $"Input commands: {inputMethod}{Environment.NewLine}" +
@@ -4100,26 +4148,14 @@ internal sealed class MainForm : Form
                 ? null
                 : _lastProfiles.FirstOrDefault(item =>
                     item.Mac.Equals(device.BluetoothAddress, StringComparison.OrdinalIgnoreCase));
-            _dashboardPadNameLabels[slot - 1].Text = ShortPadName(
-                profile?.Name ?? WindowsNativeDisplayName(device) ?? "Pad P" + slot);
-            _dashboardPadStatusLabels[slot - 1].Text = state;
+            var name = profile?.Name ?? WindowsNativeDisplayName(device) ?? "Pad P" + slot;
+            _dashboardPadNameLabels[slot - 1].Text = ShortPadName(name);
+            _controllerToolTip.SetToolTip(_dashboardPadNameLabels[slot - 1], name);
+            _dashboardPadStatusLabels[slot - 1].Text = _localization.Translate(state);
             _dashboardPadStatusLabels[slot - 1].ForeColor = DashboardStateColor(state);
-            _dashboardPadBatteryLabels[slot - 1].Text = device?.BatteryPercent is int batteryPercent
-                ? $"Battery {batteryPercent}%"
-                : state switch
-                {
-                    "Active" => "Virtual pad active",
-                    "Ready" => "Input protected",
-                    "Detected" => "Ready to start",
-                    _ => "Virtual pad waiting"
-                };
-            _dashboardPadBatteryBars[slot - 1].Value = device?.BatteryPercent is int percent
-                ? percent
-                : hasInput
-                    ? Math.Clamp((int)Math.Round((controller?.PacketsPerSecond ?? 0) * 8), 8, 100)
-                    : state == "Ready"
-                        ? 20
-                        : 0;
+            var battery = device?.BatteryPercent is int batteryPercent ? $"{batteryPercent}%" : "--";
+            _dashboardPadBatteryLabels[slot - 1].Text = _localization.Translate($"Battery: {battery}");
+            _dashboardPadBatteryBars[slot - 1].Value = device?.BatteryPercent ?? 0;
             _dashboardPadBatteryBars[slot - 1].ForeColor = device?.BatteryPercent switch
             {
                 < 10 => Color.FromArgb(211, 52, 52),
@@ -4132,8 +4168,8 @@ internal sealed class MainForm : Form
                 : string.IsNullOrWhiteSpace(device.BluetoothAddress)
                     ? WindowsNativeConnectionRoute.TransportName(device)
                     : profile is null
-                        ? $"{WindowsNativeConnectionRoute.TransportName(device)} | {device.BluetoothAddress}"
-                        : $"P{profile.Slot} | {WindowsNativeConnectionRoute.TransportName(device)} | {device.BluetoothAddress}";
+                        ? $"{WindowsNativeConnectionRoute.TransportName(device)}{Environment.NewLine}{device.BluetoothAddress}"
+                        : $"{WindowsNativeConnectionRoute.TransportName(device)}{Environment.NewLine}P{profile.Slot} | {device.BluetoothAddress}";
             UpdateDashboardRumbleButton(slot);
         }
     }
@@ -4495,7 +4531,7 @@ internal sealed class MainForm : Form
     private static string ShortPadName(string value)
     {
         value = string.IsNullOrWhiteSpace(value) ? "Controller" : value.Trim();
-        return value.Length <= 28 ? value : value[..25] + "...";
+        return value.Length <= 40 ? value : value[..37] + "...";
     }
 
     private static string? WindowsNativeDisplayName(WindowsNativeHidDevice? device)
@@ -5906,31 +5942,12 @@ internal sealed class MainForm : Form
     {
         if (_batteryOverlay is null || _batteryOverlay.IsDisposed)
         {
-            _batteryOverlay = new DesktopBatteryOverlayForm
-            {
-                Opacity = 0.44,
-                Size = new Size(64, 24)
-            };
-            _batteryOverlayLabel = new Label
-            {
-                Dock = DockStyle.Fill,
-                Padding = new Padding(5, 1, 5, 1),
-                TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font("Segoe UI", 7, FontStyle.Bold),
-                ForeColor = Color.White
-            };
-            _batteryOverlay.Controls.Add(_batteryOverlayLabel);
+            _batteryOverlay = new DesktopBatteryOverlayForm();
         }
 
         var critical = devices.Any(device => device.BatteryPercent is < 10);
-        _batteryOverlay.Opacity = critical ? 0.58 : 0.44;
-        _batteryOverlay.BackColor = Color.FromArgb(8, 18, 30);
-        _batteryOverlayLabel!.Text = BatteryOverlayText(devices);
-        _batteryOverlayLabel.ForeColor = critical ? Color.FromArgb(255, 78, 78) : Color.White;
-        var overlaySize = MeasureBatteryOverlaySize(_batteryOverlayLabel);
-        _batteryOverlay.Size = overlaySize;
-        ApplyPillRegion(_batteryOverlay);
-        _batteryOverlay.ShowAtDesktopTopRight(overlaySize);
+        var text = BatteryOverlayText(devices);
+        _batteryOverlay.ShowAtDesktopTopRight(text, critical);
         var targetScreen = Screen.PrimaryScreen ?? Screen.AllScreens.First();
         AppDiagnosticsLogger.Record(
             "BATTERY_OVERLAY_SHOWN",
@@ -5939,7 +5956,7 @@ internal sealed class MainForm : Form
             ("size", $"{_batteryOverlay.Width}x{_batteryOverlay.Height}"),
             ("display", targetScreen.DeviceName),
             ("location", $"{_batteryOverlay.Left},{_batteryOverlay.Top}"),
-            ("text", _batteryOverlayLabel.Text));
+            ("text", text));
     }
 
     private void HideBatteryOverlay()
@@ -5948,26 +5965,6 @@ internal sealed class MainForm : Form
         {
             _batteryOverlay.Hide();
         }
-    }
-
-    private static void ApplyPillRegion(Form overlay)
-    {
-        if (overlay.Width <= 0 || overlay.Height <= 0)
-        {
-            return;
-        }
-
-        var radius = Math.Min(overlay.Height, overlay.Width) - 1;
-        var bounds = new Rectangle(0, 0, overlay.Width, overlay.Height);
-        using var path = new GraphicsPath();
-        path.AddArc(bounds.Left, bounds.Top, radius, radius, 180, 90);
-        path.AddArc(bounds.Right - radius, bounds.Top, radius, radius, 270, 90);
-        path.AddArc(bounds.Right - radius, bounds.Bottom - radius, radius, radius, 0, 90);
-        path.AddArc(bounds.Left, bounds.Bottom - radius, radius, radius, 90, 90);
-        path.CloseFigure();
-        var previous = overlay.Region;
-        overlay.Region = new Region(path);
-        previous?.Dispose();
     }
 
     private static GraphicsPath RoundedRectPath(Rectangle bounds, int radius)
@@ -5981,23 +5978,6 @@ internal sealed class MainForm : Form
         path.AddArc(rect.Left, rect.Bottom - diameter, diameter, diameter, 90, 90);
         path.CloseFigure();
         return path;
-    }
-
-    private static Size MeasureBatteryOverlaySize(Label label)
-    {
-        var lines = label.Text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
-        var flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
-        var maxWidth = lines
-            .Where(line => !string.IsNullOrWhiteSpace(line))
-            .Select(line => TextRenderer.MeasureText(line, label.Font, Size.Empty, flags).Width)
-            .DefaultIfEmpty(48)
-            .Max();
-        var lineHeight = TextRenderer.MeasureText("P1 100%", label.Font, Size.Empty, flags).Height;
-        var width = Math.Clamp(maxWidth + label.Padding.Horizontal + 6, 54, 118);
-        var height = lines.Length > 1
-            ? Math.Clamp((lineHeight * lines.Length) + label.Padding.Vertical + 4, 32, 40)
-            : Math.Clamp(lineHeight + label.Padding.Vertical + 4, 22, 26);
-        return new Size(width, height);
     }
 
     private static string BatteryOverlayText(IReadOnlyList<LinuxBluetoothDevice> devices)
@@ -6016,6 +5996,7 @@ internal sealed class MainForm : Form
 
     internal static void RunBatteryOverlaySelfTest()
     {
+        DesktopBatteryOverlayForm.RunLayoutSelfTest();
         var devices = new[]
         {
             new LinuxBluetoothDevice("P1", "Stadia P1", "yes", "yes", "yes", 84, true),
@@ -6715,7 +6696,7 @@ internal sealed class ModernTabButton : Control
             selectedFont ?? Font,
             textBounds,
             textColor,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
 
     }
 

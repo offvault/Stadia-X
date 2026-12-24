@@ -25,6 +25,11 @@ $zipPath = Join-Path $distRoot.FullName "$packageName.zip"
 $shaPath = "$zipPath.sha256"
 
 if (Test-Path $packageRoot) {
+    $resolvedPackage = (Resolve-Path -LiteralPath $packageRoot).Path
+    $expectedPackage = Join-Path (Resolve-Path -LiteralPath $distRoot.FullName).Path $packageName
+    if ($resolvedPackage -ne $expectedPackage -or (Get-Item -LiteralPath $packageRoot).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Unexpected Windows Native package directory: $resolvedPackage"
+    }
     Remove-Item -LiteralPath $packageRoot -Recurse -Force
 }
 if (Test-Path $zipPath) {
@@ -53,6 +58,10 @@ $requiredFiles = @(
     "dependencies\USBip-0.9.7.8-x64.exe",
     "dependencies\VIIPER\viiper.exe",
     "dependencies\VIIPER\licenses.txt",
+    "dependencies\SDL2\SDL2.dll",
+    "dependencies\SDL2\README-SDL.txt",
+    "dependencies\SDL2\gamecontrollerdb.txt",
+    "dependencies\SDL2\LICENSE-SDL_GameControllerDB.txt",
     "dependencies\THIRD-PARTY-NOTICES.txt"
 )
 
@@ -86,6 +95,8 @@ foreach ($relativePath in $binaryFiles) {
 
     Copy-Item -LiteralPath $source -Destination (Join-Path $packageRoot $relativePath) -Force
 }
+
+Set-Content -LiteralPath (Join-Path $packageRoot "VERSION.txt") -Value $Version -Encoding ASCII
 
 Compress-Archive -Path (Join-Path $packageRoot "*") -DestinationPath $zipPath -CompressionLevel Optimal
 $hash = Get-FileHash -Algorithm SHA256 -Path $zipPath

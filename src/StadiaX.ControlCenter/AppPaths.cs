@@ -2,7 +2,7 @@ namespace StadiaX.ControlCenter;
 
 internal sealed class AppPaths
 {
-    private AppPaths(string root)
+    internal AppPaths(string root)
     {
         Root = root;
         LogDirectory = Path.Combine(root, "logs");

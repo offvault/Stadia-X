@@ -75,6 +75,11 @@ internal static class Program
             Environment.Exit(RunViiperSmokeTest(paths));
             return;
         }
+        if (args.Contains("--xbox-output-self-test", StringComparer.OrdinalIgnoreCase))
+        {
+            Environment.Exit(XboxInput.RunTwoPadSelfTest(paths));
+            return;
+        }
         if (args.Contains("--smoke-test", StringComparer.OrdinalIgnoreCase))
         {
             ApplicationConfiguration.Initialize();
@@ -88,10 +93,12 @@ internal static class Program
             WindowsNativeBatteryReader.RunSelfTest();
             WindowsBleBatteryReader.RunSelfTest();
             MainForm.RunBatteryOverlaySelfTest();
+            HidHideManager.RunSelfTest();
             ControllerButtonMappingStore.RunSelfTest();
             ControllerVisualizer.RunSelfTest();
             WindowsNativeHidMapper.RunSelfTest();
             ControllerStateMapper.RunSelfTest();
+            ControllerTelemetryWriter.RunSelfTest();
             ControllerRumbleSettingsStore.RunSelfTest();
             WindowsNativeHidOutputModeStore.RunSelfTest();
             WindowsNativeConnectionRoute.RunSelfTest();
@@ -102,6 +109,7 @@ internal static class Program
             NativeControlServices.RunWindowsNativeProfileOrderingSelfTest();
             NativeControlServices.RunWindowsNativeCapacitySelfTest();
             WindowsStadiaBluetoothPairingService.RunSelfTest();
+            ViiperRuntime.RunSelfTest();
             ViiperVirtualGamepadBus.RunSelfTest();
             Environment.Exit(0);
             return;
@@ -110,6 +118,13 @@ internal static class Program
         {
             ApplicationConfiguration.Initialize();
             Environment.Exit(UiLayoutAudit.Run(paths));
+            return;
+        }
+
+        if (args.Contains("--xbox-output-test", StringComparer.OrdinalIgnoreCase))
+        {
+            ApplicationConfiguration.Initialize();
+            Application.Run(new XboxOutputTestForm(new NativeControlServices(paths, new ProcessRunner())));
             return;
         }
 

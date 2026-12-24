@@ -1,6 +1,6 @@
 # Stadia X Windows Native
 
-This package is the single experimental Windows edition of Stadia X. It does not use WSL, usbipd, BlueZ, or the Linux bridge. The former regular Windows Native and HID Lab packages are consolidated here.
+This package is the stable Windows Native edition of Stadia X. It does not use WSL, usbipd, BlueZ, or the Linux bridge. The former experimental Windows Native and HID Lab packages are consolidated here.
 
 Stadia X reads Stadia controller HID input directly from Windows, hides the physical controller through HidHide, and exposes a virtual Xbox 360 controller through VIIPER and usbip-win2. Games therefore receive one clean input stream instead of duplicated presses.
 
@@ -29,6 +29,7 @@ If the controller is not visible, keep it in Bluetooth pairing mode and press **
 - **Mapping profiles**: duplicate, rename, activate, or delete independent layouts. Existing schema-1 mapping files are migrated automatically and invalid files never replace the last valid runtime profile.
 - **Mapping safety**: assigning an input replaces conflicting assignments, incomplete profiles are highlighted before saving, and unsaved changes are offered for saving when the app closes.
 - **Mapping + Test**: combines profiles, button assignments, the live controller image, sticks, triggers, packet rate, and rumble testing. Game rumble from each virtual Xbox pad is routed back to the matching P1-P4 Stadia controller through the native Windows HID output report.
+- **Test Xbox**: compares physical Stadia buttons, reports transmitted by the bridge, and the XInput state Windows exposes to games. The bundled SDL2 mapping database provides an independent reference using the same mappings as Moonlight.
 - **HID output modes**: the Home button cycles between `Auto`, the original HidSharp stream, a dedicated Win32 `WriteFile` handle, `HidD_SetOutputReport`, and the experimental `HidD_SetFeature` path. Changes are picked up by the running receiver; press **Vibrate** after each change and use the Windows Native log to compare the requested and effective route.
 - **Controller profiles**: save the Bluetooth address and preferred P1-P4 position. Profiles are applied before receiver startup so reconnect order stays predictable.
 - **Macros**: Assistant and Capture provide the same 36 configurable shortcut slots as the Linux edition. Macro dispatch runs outside the HID input loop and configuration changes are reloaded while the receiver is active.
@@ -44,6 +45,7 @@ If the controller is not visible, keep it in Bluetooth pairing mode and press **
 - `Test-StadiaX.ps1`: package, dependency-hash, driver, and internal runtime verification.
 - `dependencies/VIIPER/viiper.exe`: bundled official VIIPER 0.7.0 standalone server.
 - `dependencies/USBip-0.9.7.8-x64.exe`: bundled official usbip-win2 driver setup.
+- `dependencies/SDL2/`: SDL2 and SDL_GameControllerDB for the Test Xbox reference, with their license notices.
 - `dependencies/`: HidHide setup, VIIPER runtime, usbip-win2 setup, and third-party notices.
 - `VERSION.txt`: package version.
 - `assets/`: Windows Native icons and controller test image.

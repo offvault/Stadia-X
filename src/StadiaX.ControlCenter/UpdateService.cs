@@ -35,6 +35,7 @@ internal sealed class UpdateService
     {
         if (CompareVersions("v0.5.40", "v0.5.39") <= 0 ||
             CompareVersions("windows-native-v0.5.20.24", "windows-native-v0.5.20.23") <= 0 ||
+            CompareVersions("windows-native-v0.9.5", "v0.9.4-experimental") <= 0 ||
             CompareVersions("v1.2.3", "1.2.3") != 0 ||
             ParseExpectedHash(new string('a', 64)) != new string('A', 64))
         {

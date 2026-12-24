@@ -64,6 +64,10 @@ $requiredFiles = @(
     "assets\StadiaX-WindowsNative-icon.png",
     "assets\StadiaControllerCutout.png",
     "assets\ATTRIBUTION.md",
+    "dependencies\SDL2\SDL2.dll",
+    "dependencies\SDL2\README-SDL.txt",
+    "dependencies\SDL2\gamecontrollerdb.txt",
+    "dependencies\SDL2\LICENSE-SDL_GameControllerDB.txt",
     "dependencies\THIRD-PARTY-NOTICES.txt"
 )
 

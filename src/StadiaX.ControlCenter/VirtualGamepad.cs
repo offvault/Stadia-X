@@ -38,6 +38,7 @@ internal interface IVirtualGamepadBus : IDisposable
     IReadOnlyList<string> InitializationWarnings { get; }
 
     event Action<int, byte, byte>? RumbleRequested;
+    event Action<int, ushort>? ButtonsSent;
 
     bool TryUpdate(int controllerIndex, VirtualGamepadReport report, out string error);
 

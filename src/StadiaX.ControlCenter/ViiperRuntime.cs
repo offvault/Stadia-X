@@ -97,6 +97,8 @@ internal static class ViiperRuntime
             var version = await TryPingAsync(cancellationToken).ConfigureAwait(false);
             if (version is null)
             {
+                await DetachStaleLocalDevicesAsync(paths, cancellationToken).ConfigureAwait(false);
+
                 var binary = ResolveBinaryPath(paths);
                 if (!File.Exists(binary))
                 {
@@ -211,6 +213,99 @@ internal static class ViiperRuntime
         finally
         {
             Gate.Release();
+        }
+    }
+
+    private static async Task DetachStaleLocalDevicesAsync(
+        AppPaths paths,
+        CancellationToken cancellationToken)
+    {
+        var usbip = UsbipExecutablePath;
+        if (string.IsNullOrWhiteSpace(usbip))
+        {
+            return;
+        }
+
+        var runner = new ProcessRunner();
+        var report = await runner.RunAsync(
+            usbip,
+            new[] { "port" },
+            paths.Root,
+            10000,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (report.ExitCode != 0)
+        {
+            AppDiagnosticsLogger.Record(
+                "VIIPER_STALE_PORT_SCAN_WARN",
+                ("exitCode", report.ExitCode.ToString()),
+                ("error", report.Error.Trim()));
+            return;
+        }
+
+        var ports = FindLocalViiperPorts(report.Output);
+        foreach (var port in ports)
+        {
+            var detach = await runner.RunAsync(
+                usbip,
+                new[] { "detach", "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+                paths.Root,
+                10000,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            AppDiagnosticsLogger.Record(
+                detach.ExitCode == 0 ? "VIIPER_STALE_PORT_DETACHED" : "VIIPER_STALE_PORT_DETACH_WARN",
+                ("port", port.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                ("exitCode", detach.ExitCode.ToString()),
+                ("error", detach.Error.Trim()));
+        }
+
+        if (ports.Count > 0)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    internal static IReadOnlyList<int> FindLocalViiperPorts(string output)
+    {
+        var ports = new List<int>();
+        var currentPort = -1;
+        foreach (var rawLine in output.ReplaceLineEndings("\n").Split('\n'))
+        {
+            var line = rawLine.Trim();
+            if (line.StartsWith("Port ", StringComparison.OrdinalIgnoreCase))
+            {
+                var colon = line.IndexOf(':');
+                currentPort = colon > 5 && int.TryParse(line[5..colon], out var parsed)
+                    ? parsed
+                    : -1;
+                continue;
+            }
+
+            if (currentPort > 0 &&
+                (line.Contains($"usbip://{Host}:{UsbPort}/", StringComparison.OrdinalIgnoreCase) ||
+                 line.Contains($"usbip://localhost:{UsbPort}/", StringComparison.OrdinalIgnoreCase)))
+            {
+                ports.Add(currentPort);
+                currentPort = -1;
+            }
+        }
+
+        return ports.Distinct().Order().ToArray();
+    }
+
+    internal static void RunSelfTest()
+    {
+        const string report = """
+            Imported USB devices
+            Port 01: device in use
+              -> usbip://localhost:32431/1-1
+            Port 02: unrelated device
+              -> usbip://example.test:32431/2-1
+            Port 03: device in use
+              -> usbip://127.0.0.1:32431/1-2
+            """;
+        if (!FindLocalViiperPorts(report).SequenceEqual(new[] { 1, 3 }))
+        {
+            throw new InvalidOperationException("VIIPER stale-port parser self-test failed.");
         }
     }
 
