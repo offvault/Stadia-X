@@ -11,6 +11,7 @@ if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
     $OutputDirectory = Join-Path $repoRoot "dependencies"
 }
 $output = New-Item -ItemType Directory -Force -Path $OutputDirectory
+New-Item -ItemType Directory -Force -Path (Join-Path $output.FullName "VIIPER") | Out-Null
 
 $dependencies = @(
     @{
@@ -20,10 +21,22 @@ $dependencies = @(
         Publisher = "Nefarius Software Solutions"
     },
     @{
-        Name = "USBip-0.9.7.8-x64.exe"
-        Url = "https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.7.8/USBip-0.9.7.8-x64.exe"
-        Sha256 = "44451FE06F4186125C2A5ECD25B099C5560A61A60B1E56F5A0758E77A60AFA44"
+        Name = "USBip-0.9.8.0-x64.exe"
+        Url = "https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.8.0/USBip-0.9.8.0-x64.exe"
+        Sha256 = "81F426741F7EE2ED991FEBE24A22DACA8400B6AE2F171054E3FB404897E15D39"
         Publisher = "Cloudyne Systems"
+    },
+    @{
+        Name = "VIIPER\viiper.exe"
+        Url = "https://github.com/Alia5/VIIPER/releases/download/v0.10.1/viiper-windows-amd64.exe"
+        Sha256 = "813509C17016934E0ED9349C4FF03AB1AD8BA23503AA8C3A9C1B4120F4ABDD7F"
+        Publisher = $null
+    },
+    @{
+        Name = "VIIPER\licenses.txt"
+        Url = "https://raw.githubusercontent.com/Alia5/VIIPER/v0.10.1/LICENSE.txt"
+        Sha256 = "F24EE094842DC3347A7A06B71373573CE18F6DCB935C81E95623723EE22E6CA6"
+        Publisher = $null
     }
 )
 
@@ -45,43 +58,15 @@ foreach ($dependency in $dependencies) {
         Move-Item -LiteralPath $temporaryPath -Destination $path -Force
     }
 
-    $signature = Get-AuthenticodeSignature -LiteralPath $path
-    if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid -or
-        $signature.SignerCertificate.Subject -notlike "*$($dependency.Publisher)*") {
-        throw "Authenticode verification failed for $($dependency.Name): $($signature.Status)"
+    if ($dependency.Publisher) {
+        $signature = Get-AuthenticodeSignature -LiteralPath $path
+        if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid -or
+            $signature.SignerCertificate.Subject -notlike "*$($dependency.Publisher)*") {
+            throw "Authenticode verification failed for $($dependency.Name): $($signature.Status)"
+        }
     }
     Write-Host "Verified dependency: $($dependency.Name)"
 }
-
-$viiperDirectory = New-Item -ItemType Directory -Force -Path (Join-Path $output.FullName "VIIPER")
-$viiperArchive = Join-Path $output.FullName "viiper-windows-amd64-v0.7.0.zip"
-$viiperArchiveUrl = "https://github.com/Alia5/VIIPER/releases/download/v0.7.0/viiper-windows-amd64.zip"
-$viiperArchiveSha256 = "A02B06751D64E43E7700ABA8EE1F7E3E4F5F4E7F370A11722FF922AB075C1629"
-$viiperExeSha256 = "1868D682F4CC6D62349BBCCBF0727B05D3EB6E22027AC34F0F1D9B1DE56F2DDC"
-if (-not (Test-Path -LiteralPath $viiperArchive) -or
-    (Get-FileHash -LiteralPath $viiperArchive -Algorithm SHA256).Hash -ne $viiperArchiveSha256) {
-    $temporaryArchive = "$viiperArchive.download"
-    Remove-Item -LiteralPath $temporaryArchive -Force -ErrorAction SilentlyContinue
-    Invoke-WebRequest -Uri $viiperArchiveUrl -OutFile $temporaryArchive
-    if ((Get-FileHash -LiteralPath $temporaryArchive -Algorithm SHA256).Hash -ne $viiperArchiveSha256) {
-        Remove-Item -LiteralPath $temporaryArchive -Force -ErrorAction SilentlyContinue
-        throw "SHA-256 verification failed for VIIPER 0.7.0."
-    }
-    Move-Item -LiteralPath $temporaryArchive -Destination $viiperArchive -Force
-}
-
-$viiperExtract = Join-Path $output.FullName ".viiper-extract"
-Remove-Item -LiteralPath $viiperExtract -Recurse -Force -ErrorAction SilentlyContinue
-Expand-Archive -LiteralPath $viiperArchive -DestinationPath $viiperExtract -Force
-$viiperExe = Join-Path $viiperExtract "viiper.exe"
-if (-not (Test-Path -LiteralPath $viiperExe) -or
-    (Get-FileHash -LiteralPath $viiperExe -Algorithm SHA256).Hash -ne $viiperExeSha256) {
-    throw "The extracted VIIPER executable failed SHA-256 verification."
-}
-Copy-Item -LiteralPath $viiperExe -Destination (Join-Path $viiperDirectory.FullName "viiper.exe") -Force
-Copy-Item -LiteralPath (Join-Path $viiperExtract "licenses.txt") -Destination (Join-Path $viiperDirectory.FullName "licenses.txt") -Force
-Remove-Item -LiteralPath $viiperExtract -Recurse -Force
-Write-Host "Verified dependency: VIIPER 0.7.0"
 
 @"
 Bundled Windows Native dependencies
@@ -89,14 +74,15 @@ Bundled Windows Native dependencies
 HidHide 1.5.230 - MIT
 https://github.com/nefarius/HidHide/releases/tag/v1.5.230.0
 
-VIIPER 0.7.0 standalone server - GPL-3.0
-https://github.com/Alia5/VIIPER/releases/tag/v0.7.0
+VIIPER 0.10.1 standalone server - GPL-3.0
+https://github.com/Alia5/VIIPER/releases/tag/v0.10.1
+https://github.com/Alia5/VIIPER/tree/v0.10.1
 
-VIIPER C# Client 0.7.0 - MIT
-https://www.nuget.org/packages/Viiper.Client/0.7.0
+VIIPER C# Client 0.10.1 - MIT
+https://www.nuget.org/packages/Viiper.Client/0.10.1
 
-usbip-win2 0.9.7.8 - BSD-2-Clause
-https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.7.8
+usbip-win2 0.9.8.0 - BSD-2-Clause
+https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.0
 
 The signed driver setup and the original VIIPER release files are included unchanged. Their SHA-256 hashes are pinned in build/Download-WindowsNativeDependencies.ps1.
 "@ | Set-Content -LiteralPath (Join-Path $output.FullName "THIRD-PARTY-NOTICES.txt") -Encoding UTF8

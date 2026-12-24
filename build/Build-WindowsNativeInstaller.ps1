@@ -78,7 +78,7 @@ $requiredFiles = @(
     "assets\StadiaControllerCutout.png",
     "assets\ATTRIBUTION.md",
     "dependencies\HidHide_1.5.230_x64.exe",
-    "dependencies\USBip-0.9.7.8-x64.exe",
+    "dependencies\USBip-0.9.8.0-x64.exe",
     "dependencies\VIIPER\viiper.exe",
     "dependencies\VIIPER\licenses.txt",
     "dependencies\THIRD-PARTY-NOTICES.txt"

@@ -41,7 +41,7 @@ internal sealed class RequirementChecker
         var bundledDependencies = new[]
         {
             Path.Combine(_paths.Root, "dependencies", "HidHide_1.5.230_x64.exe"),
-            Path.Combine(_paths.Root, "dependencies", "USBip-0.9.7.8-x64.exe")
+            Path.Combine(_paths.Root, "dependencies", ViiperRuntime.UsbipSetupFile)
         };
         checks.Add(new CheckResult(
             "Bundled driver setup",
@@ -53,10 +53,10 @@ internal sealed class RequirementChecker
         var usbipVersion = ViiperRuntime.UsbipInstalledVersion;
         checks.Add(new CheckResult(
             "usbip-win2 driver",
-            ViiperRuntime.IsUsbipDriverInstalled ? CheckState.Ok : CheckState.Warn,
-            ViiperRuntime.IsUsbipDriverInstalled
+            ViiperRuntime.IsUsbipDriverReady ? CheckState.Ok : CheckState.Warn,
+            ViiperRuntime.IsUsbipDriverReady
                 ? $"{ViiperRuntime.UsbipDriverPath} version {usbipVersion}"
-                : "Required by VIIPER; Start installs the bundled signed setup automatically and requests one restart."));
+                : $"Requires usbip-win2 {ViiperRuntime.MinimumUsbipVersion} or newer; installed version: {usbipVersion ?? "unknown"}. Start can install the bundled driver."));
 
         var viiperVersion = await ViiperRuntime.TryPingAsync().ConfigureAwait(false);
         checks.Add(new CheckResult(

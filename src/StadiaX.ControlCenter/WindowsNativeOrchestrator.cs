@@ -654,10 +654,9 @@ internal sealed class WindowsNativeOrchestrator
 
         await using (var stream = File.OpenRead(binaryPath))
         {
-            const string expectedViiperSha256 = "1868D682F4CC6D62349BBCCBF0727B05D3EB6E22027AC34F0F1D9B1DE56F2DDC";
             var actualHash = Convert.ToHexString(
                 await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
-            if (!actualHash.Equals(expectedViiperSha256, StringComparison.OrdinalIgnoreCase))
+            if (!actualHash.Equals(ViiperRuntime.ServerSha256, StringComparison.OrdinalIgnoreCase))
             {
                 status.Write("WINDOWS_NATIVE_VIIPER_INVALID", "VIIPER runtime failed SHA-256 verification");
                 status.WritePhase("Windows Native", 1, StartPhaseCount, "VIIPER", "FAIL", "VIIPER runtime integrity check failed");
@@ -665,11 +664,11 @@ internal sealed class WindowsNativeOrchestrator
             }
         }
 
-        if (IsUsbipDriverReady())
+        if (ViiperRuntime.IsUsbipDriverReady)
         {
             status.Write(
                 "WINDOWS_NATIVE_VIIPER_OK",
-                $"VIIPER 0.7.0 runtime verified; usbip-win2 {UsbipDriverVersion()} is installed");
+                $"VIIPER {ViiperRuntime.ServerVersion} runtime verified; usbip-win2 {ViiperRuntime.UsbipInstalledVersion} is installed");
             status.WritePhase("Windows Native", 1, StartPhaseCount, "VIIPER", "OK", "VIIPER and usbip-win2 are ready");
             return true;
         }
@@ -677,8 +676,8 @@ internal sealed class WindowsNativeOrchestrator
         status.Write("WINDOWS_NATIVE_USBIP_INSTALL", "usbip-win2 is missing or outdated; installing the bundled signed driver");
         status.WritePhase("Windows Native", 1, StartPhaseCount, "usbip-win2", "INSTALL", "Installing the virtual USB controller driver");
         var bundledInstall = await TryInstallBundledDependencyAsync(
-            "USBip-0.9.7.8-x64.exe",
-            "44451FE06F4186125C2A5ECD25B099C5560A61A60B1E56F5A0758E77A60AFA44",
+            ViiperRuntime.UsbipSetupFile,
+            ViiperRuntime.UsbipSetupSha256,
             status,
             cancellationToken,
             new[] { "/S" }).ConfigureAwait(false);
@@ -700,20 +699,6 @@ internal sealed class WindowsNativeOrchestrator
             "usbip-win2 was installed or updated. Restart Windows once so the virtual USB host controller is fully registered.");
         status.WritePhase("Windows Native", 1, StartPhaseCount, "usbip-win2", "WAIT", "Restart Windows once, then press Start again");
         return false;
-    }
-
-    private static bool IsUsbipDriverReady()
-    {
-        var version = UsbipDriverVersion();
-        return ViiperRuntime.IsUsbipDriverInstalled &&
-               !string.IsNullOrWhiteSpace(ViiperRuntime.UsbipExecutablePath) &&
-               Version.TryParse(version, out var parsed) &&
-               parsed >= new Version(0, 9, 7, 8);
-    }
-
-    private static string UsbipDriverVersion()
-    {
-        return ViiperRuntime.UsbipInstalledVersion ?? "unknown";
     }
 
     private async Task<bool> EnsureWingetAsync(

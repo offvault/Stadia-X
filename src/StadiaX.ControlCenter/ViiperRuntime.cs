@@ -34,6 +34,11 @@ internal static class ViiperRuntime
     public const int ApiPort = 32432;
     public const string BinaryRelativePath = @"dependencies\VIIPER\viiper.exe";
     public const string UsbipDriverServiceName = "usbip2_ude";
+    public const string ServerVersion = "0.10.1";
+    public const string ServerSha256 = "813509C17016934E0ED9349C4FF03AB1AD8BA23503AA8C3A9C1B4120F4ABDD7F";
+    public const string UsbipSetupFile = "USBip-0.9.8.0-x64.exe";
+    public const string UsbipSetupSha256 = "81F426741F7EE2ED991FEBE24A22DACA8400B6AE2F171054E3FB404897E15D39";
+    public static readonly Version MinimumUsbipVersion = new(0, 9, 8, 0);
 
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
@@ -43,6 +48,8 @@ internal static class ViiperRuntime
     public static string UsbipDriverPath => ResolveUsbipDriverPath();
 
     public static bool IsUsbipDriverInstalled => File.Exists(UsbipDriverPath);
+    public static bool IsUsbipDriverReady => IsUsbipDriverInstalled &&
+        Version.TryParse(UsbipInstalledVersion, out var version) && version >= MinimumUsbipVersion;
 
     public static string UsbipExecutablePath => new[]
         {
@@ -123,7 +130,7 @@ internal static class ViiperRuntime
                 startInfo.ArgumentList.Add($"--api.addr={Host}:{ApiPort}");
                 startInfo.ArgumentList.Add("--api.auto-attach-local-client=true");
                 startInfo.ArgumentList.Add("--api.auto-attach-windows-native=false");
-                startInfo.ArgumentList.Add("--api.require-local-host-auth=false");
+                startInfo.ArgumentList.Add("--no-tray");
                 startInfo.ArgumentList.Add("--update-notify=none");
                 startInfo.ArgumentList.Add("--log.level=warn");
                 startInfo.ArgumentList.Add($"--log.file={logPath}");
@@ -146,6 +153,11 @@ internal static class ViiperRuntime
                     ("usb", $"{Host}:{UsbPort}"));
 
                 version = await WaitUntilReadyAsync(_ownedProcess, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!string.Equals(version.TrimStart('v'), ServerVersion, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"VIIPER {version} is listening on port {ApiPort}; Stadia X requires {ServerVersion}.");
             }
 
             _leaseCount++;

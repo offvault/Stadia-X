@@ -1,12 +1,12 @@
 # Stadia X Release Lines
 
-Stadia X now has one active development line: the unified experimental Windows application built from `windows-native-experiment`.
+The stable Windows Native edition is maintained on `windows-native`.
 
 ## Active
 
-- Unified Windows experimental release
+- Stable Windows Native release
 - Tag family: `windows-native-v*`
-- Current backend: VIIPER 0.7.0 with usbip-win2 0.9.7.8
+- Backend: VIIPER 0.10.1 with usbip-win2 0.9.8.0
 - One installer identity and one update channel
 - HID experiments are included in the regular application
 

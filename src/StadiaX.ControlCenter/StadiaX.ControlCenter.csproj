@@ -19,6 +19,6 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="HidSharp" Version="2.6.4" />
-    <PackageReference Include="Viiper.Client" Version="0.7.0" />
+    <PackageReference Include="Viiper.Client" Version="0.10.1" />
   </ItemGroup>
 </Project>

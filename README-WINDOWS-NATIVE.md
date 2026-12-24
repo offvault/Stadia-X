@@ -43,8 +43,8 @@ If the controller is not visible, keep it in Bluetooth pairing mode and press **
 
 - `StadiaX.exe`: self-contained Windows Native control center and receiver.
 - `Test-StadiaX.ps1`: package, dependency-hash, driver, and internal runtime verification.
-- `dependencies/VIIPER/viiper.exe`: bundled official VIIPER 0.7.0 standalone server.
-- `dependencies/USBip-0.9.7.8-x64.exe`: bundled official usbip-win2 driver setup.
+- `dependencies/VIIPER/viiper.exe`: bundled official VIIPER 0.10.1 standalone server.
+- `dependencies/USBip-0.9.8.0-x64.exe`: bundled official usbip-win2 driver setup.
 - `dependencies/SDL2/`: SDL2 and SDL_GameControllerDB for the Test Xbox reference, with their license notices.
 - `dependencies/`: HidHide setup, VIIPER runtime, usbip-win2 setup, and third-party notices.
 - `VERSION.txt`: package version.

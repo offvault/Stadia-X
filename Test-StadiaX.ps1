@@ -32,7 +32,12 @@ function Add-Result {
 function Test-UsbipDriverInstalled {
     $servicePath = "HKLM:\SYSTEM\CurrentControlSet\Services\usbip2_ude"
     $clientPath = Join-Path ${env:ProgramFiles} "USBip\usbip.exe"
-    return (Test-Path -LiteralPath $servicePath) -and (Test-Path -LiteralPath $clientPath)
+    if (-not (Test-Path -LiteralPath $servicePath) -or -not (Test-Path -LiteralPath $clientPath)) {
+        return $false
+    }
+    $version = $null
+    return [version]::TryParse((Get-Item -LiteralPath $clientPath).VersionInfo.FileVersion, [ref]$version) -and
+        $version -ge [version]"0.9.8.0"
 }
 
 function Test-HidHideInstalled {
@@ -93,12 +98,12 @@ $dependencies = @(
         Sha256 = "F4BBBCB82E6258641B887C74BC81C4C5F66E4AA811808DFC304347687B7605F6"
     },
     @{
-        Path = "dependencies\USBip-0.9.7.8-x64.exe"
-        Sha256 = "44451FE06F4186125C2A5ECD25B099C5560A61A60B1E56F5A0758E77A60AFA44"
+        Path = "dependencies\USBip-0.9.8.0-x64.exe"
+        Sha256 = "81F426741F7EE2ED991FEBE24A22DACA8400B6AE2F171054E3FB404897E15D39"
     },
     @{
         Path = "dependencies\VIIPER\viiper.exe"
-        Sha256 = "1868D682F4CC6D62349BBCCBF0727B05D3EB6E22027AC34F0F1D9B1DE56F2DDC"
+        Sha256 = "813509C17016934E0ED9349C4FF03AB1AD8BA23503AA8C3A9C1B4120F4ABDD7F"
     }
 )
 foreach ($dependency in $dependencies) {

@@ -13,7 +13,7 @@
 
 Stadia X Windows Native reads the physical Stadia controller directly, maps its input, and creates a standard virtual Xbox 360 controller through VIIPER and usbip-win2. HidHide isolates the original device so games receive one input stream instead of duplicated button presses.
 
-The current development line continues the consolidated native backend. Windows HID discovery, automatic Stadia Bluetooth pairing, controller state, mapping, physical-device isolation, per-pad vibration, macros, and virtual-controller output have separate ownership boundaries. The virtual output backend now uses VIIPER 0.7.0 with usbip-win2 0.9.7.8.
+The current development line continues the consolidated native backend. Windows HID discovery, automatic Stadia Bluetooth pairing, controller state, mapping, physical-device isolation, per-pad vibration, macros, and virtual-controller output have separate ownership boundaries. The virtual output backend uses VIIPER 0.10.1 with usbip-win2 0.9.8.0.
 
 ## What It Does
 
@@ -115,7 +115,7 @@ The release workflow builds one self-contained package, installer, and SHA-256 s
 
 ## Release Policy
 
-- **Active**: the stable [Windows Native release](https://github.com/jkid92/Stadia-XYZ/releases/tag/windows-native-v0.9.5).
+- **Active**: the stable [Windows Native release](https://github.com/jkid92/Stadia-XYZ/releases/tag/windows-native-v0.9.6).
 - **Historical Linux/WSL**: `v0.5.41`.
 - **Last ViGEm-based Windows release**: `windows-native-v0.9.2`.
 

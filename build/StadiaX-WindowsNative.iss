@@ -59,7 +59,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "logs\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourceDir}\Install-Prerequisites.ps1"; Flags: dontcopy
 Source: "{#SourceDir}\dependencies\HidHide_1.5.230_x64.exe"; Flags: dontcopy
-Source: "{#SourceDir}\dependencies\USBip-0.9.7.8-x64.exe"; Flags: dontcopy
+Source: "{#SourceDir}\dependencies\USBip-0.9.8.0-x64.exe"; Flags: dontcopy
 
 [InstallDelete]
 ; Remove files left by the final pre-VIIPER release during an in-place upgrade.
@@ -131,7 +131,7 @@ begin
     RegKeyExists(HKLM64, 'SYSTEM\CurrentControlSet\Services\usbip2_ude') and
     FileExists(UsbipPath) and
     GetVersionNumbersString(UsbipPath, UsbipVersion) and
-    IsVersionAtLeast(UsbipVersion, 0, 9, 7, 8);
+    IsVersionAtLeast(UsbipVersion, 0, 9, 8, 0);
 end;
 
 function IsSuccessfulDependencyExitCode(const ResultCode: Integer): Boolean;
@@ -146,7 +146,7 @@ begin
   WizardForm.StatusLabel.Caption := 'Installing required controller drivers...';
   ExtractTemporaryFile('Install-Prerequisites.ps1');
   ExtractTemporaryFile('HidHide_1.5.230_x64.exe');
-  ExtractTemporaryFile('USBip-0.9.7.8-x64.exe');
+  ExtractTemporaryFile('USBip-0.9.8.0-x64.exe');
 
   PowerShellPath :=
     ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe');
@@ -208,7 +208,7 @@ begin
   if not IsUsbipInstalled then
   begin
     Result :=
-      'usbip-win2 0.9.7.8 was not detected after prerequisite installation.';
+      'usbip-win2 0.9.8.0 was not detected after prerequisite installation.';
     Exit;
   end;
 

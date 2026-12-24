@@ -48,7 +48,7 @@ function Test-UsbipInstalled {
 
     try {
         $versionText = (Get-Item -LiteralPath $clientPath).VersionInfo.FileVersion
-        return ([version]$versionText -ge [version]"0.9.7.8")
+        return ([version]$versionText -ge [version]"0.9.8.0")
     } catch {
         return $false
     }
@@ -110,19 +110,19 @@ try {
     if (-not (Test-UsbipInstalled)) {
         $usbipExit = Invoke-PinnedInstaller `
             -Name "usbip-win2" `
-            -FileName "USBip-0.9.7.8-x64.exe" `
-            -Sha256 "44451FE06F4186125C2A5ECD25B099C5560A61A60B1E56F5A0758E77A60AFA44" `
+            -FileName "USBip-0.9.8.0-x64.exe" `
+            -Sha256 "81F426741F7EE2ED991FEBE24A22DACA8400B6AE2F171054E3FB404897E15D39" `
             -Arguments @("/S")
         $restartRequired = $true
         if ($usbipExit -in @(1641, 3010)) {
             $restartRequired = $true
         }
     } else {
-        Write-PrerequisiteLog "usbip-win2 0.9.7.8 or newer is already installed."
+        Write-PrerequisiteLog "usbip-win2 0.9.8.0 or newer is already installed."
     }
 
     if (-not (Test-UsbipInstalled)) {
-        throw "usbip-win2 0.9.7.8 or newer was not detected after installation."
+        throw "usbip-win2 0.9.8.0 or newer was not detected after installation."
     }
 
     Write-PrerequisiteLog "Prerequisite check completed successfully. restartRequired=$restartRequired"
